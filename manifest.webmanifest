@@ -1,0 +1,17 @@
+{
+  "name": "Inspection ambulance — Fortescue Belinga",
+  "short_name": "Inspection amb.",
+  "description": "Liste de contrôle – inspection et remise de l'ambulance (début et fin de rotation)",
+  "lang": "fr",
+  "start_url": "./#/accueil",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f5f9",
+  "theme_color": "#0f1e2e",
+  "icons": [
+    { "src": "icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
