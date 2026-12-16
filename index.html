@@ -93,6 +93,13 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .profil-carte{display:flex;align-items:center;gap:14px}
 .profil-carte img{width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none;background:var(--gris-c)}
 .mon-site{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:6px}
+.signature{border:2px dashed #9fb2c8;border-radius:12px;background:#fff;position:relative;margin:6px 0 8px}
+.signature.signee{border-style:solid;border-color:var(--prim)}
+.signature.invalide{border-color:var(--rouge);background:var(--rouge-c)}
+.signature canvas{display:block;width:100%;height:190px;touch-action:none;cursor:crosshair}
+.signature .vide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--doux);font-weight:600;pointer-events:none;text-align:center;padding:10px}
+.signature .trait{position:absolute;left:16px;right:16px;bottom:38px;border-bottom:1.5px solid #c9d4e1;pointer-events:none}
+.sig-img{max-width:320px;width:100%;border:1px solid var(--bord);border-radius:8px;background:#fff}
 .choix-site{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .choix-site .opt{display:flex;align-items:center;gap:12px;border:1.5px solid var(--bord);border-radius:12px;padding:12px 14px;font-size:17px;font-weight:600;cursor:pointer;background:#fff}
 .choix-site .opt input{width:22px;height:22px;flex:none;margin:0}
@@ -228,7 +235,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.1.0',
+  VERSION: '1.2.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -609,7 +616,7 @@ function nouvelleInspection() {
     site: p.site || '', site_autre: '', ambulance_id: '', immat_autre: '', code_ambulance: '', immatriculation: '',
     chauffeur: nomComplet(p), date_inspection: aujourdhui(), heure: heureMaintenant(), type_inspection: '', type_autre: '',
     km: '', carburant: '', controles: Object.fromEntries(SECTIONS.map((s) => [s.cle, {}])), commentaires: {},
-    defauts: [], etat_vehicule: '', nom_chauffeur: nomComplet(p), nom_representant: '', confirme: false,
+    defauts: [], etat_vehicule: '', nom_chauffeur: nomComplet(p), nom_representant: '', confirme: false, signature: '', signe_le: '',
     photos: {}, photos_commentaires: {}, comparaison: '',
   };
   S.vignettes = {}; sauverBrouillon();
@@ -659,7 +666,7 @@ function vueInspection() {
     <button class="btn" id="btn-prec">${i === 0 ? 'Accueil' : '← Précédent'}</button>
     ${i < ETAPES.length - 1 ? '<button class="btn prim" id="btn-suiv">Suivant →</button>' : '<button class="btn vert" id="btn-envoyer">✓ Envoyer l’inspection</button>'}
   </div>`;
-  brancherEtape(i);
+  brancherEtape(i); if (i === ETAPES.length - 1) brancherSignature();
   $('#btn-abandon').onclick = abandonner;
   $('#btn-prec').onclick = () => { if (i === 0) { location.hash = '#/accueil'; return; } allerEtape(i - 1); };
   if ($('#btn-suiv')) $('#btn-suiv').onclick = () => {
@@ -755,7 +762,7 @@ function contenuEtape(i) {
     <label class="champ ligne" id="c-confirme" style="align-items:flex-start;flex-wrap:nowrap;gap:12px;cursor:pointer">
       <input type="checkbox" data-champ="confirme" ${B.confirme ? 'checked' : ''} style="width:28px;height:28px;flex:none;margin:2px 0 0">
       <span style="font-weight:600">Je confirme l’inspection et les observations signalées <em style="color:var(--rouge);font-style:normal">*</em>
-      <span class="aide" style="font-weight:400">Tient lieu de signature. Les signatures confirment l’inspection et les observations signalées. Elles n’attribuent pas automatiquement la responsabilité des défauts préexistants.</span></span></label>`;
+      <span class="aide" style="font-weight:400">Vous signerez avec le doigt à la dernière étape. Les signatures confirment l’inspection et les observations signalées. Elles n’attribuent pas automatiquement la responsabilité des défauts préexistants.</span></span></label>`;
   }
   if (i === SECTIONS.length + 2) {
     const leg = `Joindre les photographies de l’état du véhicule. Décrire tout changement ou dommage.`;
@@ -782,12 +789,49 @@ function contenuEtape(i) {
   <dl class="recap">
     <dt>Défauts déclarés</dt><dd>${defauts.length ? defauts.map((d) => `${h(d.defaut)}${d.deja_present ? ' (déjà présent : ' + h(d.deja_present) + ')' : ''}${d.action ? ' → ' + h(d.action) : ''}`).join('<br>') : 'Aucun'}</dd>
     <dt>État déclaré</dt><dd><span class="etiq e-${classeEtat(B.etat_vehicule)}">${h(B.etat_vehicule)}</span></dd>
-    <dt>Signatures</dt><dd>Chauffeur : ${h(B.nom_chauffeur)} · Représentant médical : ${h(B.nom_representant)} · ${B.confirme ? '✓ confirmé' : '✗ non confirmé'}</dd>
+    <dt>Remise</dt><dd>Chauffeur : ${h(B.nom_chauffeur)} · Représentant médical : ${h(B.nom_representant)} · ${B.confirme ? '✓ confirmé' : '✗ non confirmé'}</dd>
     <dt>Photos</dt><dd>${nbPhotos} / 8 · ${h(B.comparaison)}</dd>
     <dt>Position</dt><dd>${B.latitude ? `GPS relevé (± ${h(B.precision_m)} m)` : 'Non relevée (GPS indisponible)'}</dd>
   </dl>
   ${n && !defauts.length ? '<div class="note warn">Des éléments sont NON mais aucun défaut n’est déclaré à l’étape 6.</div>' : ''}
-  ${!navigator.onLine ? '<div class="note info">Pas de réseau : l’inspection sera gardée sur le téléphone et envoyée automatiquement au retour du réseau.</div>' : ''}`;
+  ${!navigator.onLine ? '<div class="note info">Pas de réseau : l’inspection sera gardée sur le téléphone et envoyée automatiquement au retour du réseau.</div>' : ''}
+  <h2 id="titre-signature">Signature du chauffeur <em style="color:var(--rouge);font-style:normal">*</em></h2>
+  <p class="doux" style="margin-top:0">En signant, je confirme l’inspection et les observations signalées ci-dessus.</p>
+  <div class="signature${B.signature ? ' signee' : ''}" id="c-signature"><canvas id="pad-signature" aria-label="Zone de signature"></canvas>
+    <div class="trait"></div>${B.signature ? '' : '<div class="vide">✍️ Signez ici avec le doigt</div>'}</div>
+  <div class="ligne" style="align-items:center"><div class="grand petit doux" id="sig-info">${B.signature ? `Signé par <b>${h(B.nom_chauffeur)}</b> le ${fDH(B.signe_le)}` : `Signataire : <b>${h(B.nom_chauffeur)}</b>`}</div>
+    <button type="button" class="btn petit" id="sig-effacer" ${B.signature ? '' : 'hidden'}>Effacer et recommencer</button></div>`;
+}
+
+/* ---------- Signature au doigt ---------- */
+function brancherSignature() {
+  const B = S.brouillon; const cv = $('#pad-signature'); if (!cv) return;
+  const cadre = $('#c-signature'); const r = Math.min(window.devicePixelRatio || 1, 2);
+  const L = cv.clientWidth, H = cv.clientHeight; cv.width = Math.round(L * r); cv.height = Math.round(H * r);
+  const ctx = cv.getContext('2d'); ctx.scale(r, r); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b1f3a'; ctx.lineWidth = 2.6;
+  if (B.signature) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, L, H); img.src = B.signature; }
+  let trace = null; let longueur = 0;
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); cv.setPointerCapture?.(e.pointerId);
+    cadre.classList.remove('invalide'); $('.vide', cadre)?.remove();
+    trace = pos(e); ctx.beginPath(); ctx.moveTo(...trace); ctx.lineTo(trace[0] + 0.1, trace[1] + 0.1); ctx.stroke();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!trace) return; e.preventDefault();
+    const p = pos(e); longueur += Math.hypot(p[0] - trace[0], p[1] - trace[1]);
+    ctx.beginPath(); ctx.moveTo(...trace); ctx.lineTo(...p); ctx.stroke(); trace = p;
+  });
+  const fin = () => {
+    if (!trace) return; trace = null;
+    if (longueur < 25 && !B.signature) return;   // simple point : pas encore une signature
+    B.signature = cv.toDataURL('image/png'); B.signe_le = new Date().toISOString(); sauverBrouillon();
+    cadre.classList.add('signee'); $('#sig-effacer').hidden = false;
+    const err = $('#err-etape'); if (err && /Signez/.test(err.textContent)) err.innerHTML = '';
+    $('#sig-info').innerHTML = `Signé par <b>${h(B.nom_chauffeur)}</b> le ${fDH(B.signe_le)}`;
+  };
+  cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('pointerleave', fin);
+  $('#sig-effacer').onclick = () => { B.signature = ''; B.signe_le = ''; sauverBrouillon(); const y = window.scrollY; vueInspection(); window.scrollTo(0, y); };
 }
 
 function brancherEtape(i) {
@@ -885,6 +929,7 @@ async function envoyerInspection() {
     const err = validerEtape(k);
     if (err.length) { allerEtape(k); setTimeout(() => montrerErreurs(err), 50); toast(`Étape ${k + 1} incomplète`, 'bad'); return; }
   }
+  if (!B.signature) { montrerErreurs([{ msg: 'Signez dans le cadre avant d’envoyer.', sel: '#c-signature' }]); toast('Signature du chauffeur manquante', 'bad'); return; }
   const btn = $('#btn-envoyer'); btn.disabled = true; btn.textContent = 'Enregistrement…';
   const a = ambulanceChoisie(B);
   const data = {
@@ -896,6 +941,7 @@ async function envoyerInspection() {
     etat_vehicule: B.etat_vehicule, nom_chauffeur: B.nom_chauffeur.trim(), nom_representant: B.nom_representant.trim(), confirme: true,
     photos_commentaires: Object.fromEntries(Object.entries(B.photos_commentaires).filter(([, v]) => v.trim())),
     comparaison: B.comparaison, latitude: B.latitude ?? null, longitude: B.longitude ?? null, precision_m: B.precision_m ?? null,
+    signature: B.signature, signe_le: B.signe_le || new Date().toISOString(),
     saisi_le: new Date().toISOString(),
   };
   try {
@@ -1261,6 +1307,7 @@ async function ouvrirDetail(id) {
     ${defauts ? `<table class="tab-ctrl"><tr><td><b>N°</b></td><td><b>Défaut / emplacement</b></td><td><b>Déjà présent au début ?</b></td><td><b>Action / personne informée</b></td></tr>${defauts}</table>` : '<p class="doux">Aucun défaut déclaré.</p>'}
     <dl class="recap"><dt>Nom du chauffeur</dt><dd>${h(x.nom_chauffeur)}</dd><dt>Nom du représentant médical</dt><dd>${h(x.nom_representant)}</dd>
       <dt>Confirmation</dt><dd>${x.confirme ? '✓ Je confirme l’inspection et les observations signalées' : '—'}</dd>
+      <dt>Signature du chauffeur</dt><dd>${x.signature ? `<img class="sig-img" src="${h(x.signature)}" alt="Signature du chauffeur"><br><span class="petit doux">${h(x.nom_chauffeur)} · signé le ${fDH(x.signe_le)}</span>` : '<span class="doux">Non signée (envoyée avant la signature numérique)</span>'}</dd>
       <dt>Comparaison avec l’état précédent</dt><dd>${h(x.comparaison)}</dd></dl>
     <h3>Annexe – Photographies (${(x.photos || []).length})</h3>
     ${Object.entries(x.photos_commentaires || {}).map(([k, v]) => `<p class="petit"><b>${h(k)} :</b> ${h(v)}</p>`).join('')}
@@ -1397,10 +1444,10 @@ function formulaireAmbulance(a) {
 
 function exporterCsv() {
   const l = inspectionsFiltrees();
-  const col = ['Reçue le', 'Date', 'Heure', 'Type', 'Site', 'Code', 'Immatriculation', 'Chauffeur', 'Ambulancier', 'Téléphone', 'Km', 'Carburant', 'Nb NON', 'Défauts', 'État déclaré', 'Représentant médical', 'Photos', 'Suivi', 'Note de suivi'];
+  const col = ['Reçue le', 'Date', 'Heure', 'Type', 'Site', 'Code', 'Immatriculation', 'Chauffeur', 'Ambulancier', 'Téléphone', 'Km', 'Carburant', 'Nb NON', 'Défauts', 'État déclaré', 'Représentant médical', 'Signature chauffeur', 'Photos', 'Suivi', 'Note de suivi'];
   const cel = (v) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const lignes = l.map((x) => { const a = ambulancier(x.ambulancier_id); return [fDH(x.soumis_le), fDate(x.date_inspection), x.heure, x.type_inspection, x.site, x.code_ambulance, x.immatriculation, x.chauffeur,
-    nomComplet(a), a.telephone, x.km, x.carburant, x.nb_non, (x.defauts || []).map((d) => d.defaut).join(' | '), x.etat_vehicule, x.nom_representant, x.nb_photos,
+    nomComplet(a), a.telephone, x.km, x.carburant, x.nb_non, (x.defauts || []).map((d) => d.defaut).join(' | '), x.etat_vehicule, x.nom_representant, x.signe ? 'Oui' : 'Non', x.nb_photos,
     x.suivi === 'traite' ? 'Traitée' : x.suivi === 'vu' ? 'Vue' : 'À voir', x.suivi_note].map(cel).join(';'); });
   const blob = new Blob(['﻿' + [col.join(';'), ...lignes].join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const lien = document.createElement('a'); lien.href = URL.createObjectURL(blob); lien.download = `inspections-ambulance-${aujourdhui()}.csv`;
