@@ -92,6 +92,18 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 /* ----- accueil ----- */
 .profil-carte{display:flex;align-items:center;gap:14px}
 .profil-carte img{width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none;background:var(--gris-c)}
+.mon-site{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:6px}
+.choix-site{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.choix-site .opt{display:flex;align-items:center;gap:12px;border:1.5px solid var(--bord);border-radius:12px;padding:12px 14px;font-size:17px;font-weight:600;cursor:pointer;background:#fff}
+.choix-site .opt input{width:22px;height:22px;flex:none;margin:0}
+.choix-site .opt:has(input:checked){border-color:var(--prim);background:var(--prim-c)}
+/* ----- gestion des ambulances (supervision) ----- */
+.vh-ligne{display:flex;gap:12px;align-items:center;border-top:1px solid var(--bord);padding:12px 0}
+.vh-ligne:first-child{border-top:0}
+.vh-ligne>.grand{flex:1;min-width:0}
+.vh-ligne.retiree{opacity:.6}
+.vh-ligne .actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:560px){.vh-ligne{flex-wrap:wrap}.vh-ligne .actions{width:100%;justify-content:stretch}.vh-ligne .actions .btn{flex:1}}
 .etiq{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
 .e-ok{background:var(--ok-c);color:#0b5a3a}.e-warn{background:var(--warn-c);color:#7a3d00}.e-bad{background:var(--rouge-c);color:var(--rouge-f)}
 .e-info{background:var(--prim-c);color:var(--prim-f)}.e-gris{background:var(--gris-c);color:var(--gris)}
@@ -216,7 +228,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.0.1',
+  VERSION: '1.1.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -520,7 +532,8 @@ function vueAccueil() {
   $('#app').innerHTML = `
   <div class="carte profil-carte">
     <img src="${h(p.photo || '')}" alt="">
-    <div class="grand"><b style="font-size:18px">Bonjour ${h(p.prenom || p.nom || '')}</b><div class="doux petit">${h(fTel(p.telephone))}${p.site ? ' · ' + h(p.site) : ''}</div></div>
+    <div class="grand"><b style="font-size:18px">Bonjour ${h(p.prenom || p.nom || '')}</b><div class="doux petit">${h(fTel(p.telephone))}</div>
+      <div class="mon-site">📍 <b id="mon-site">${h(p.site || 'Site non choisi')}</b><button class="btn petit" id="btn-site">Changer de site</button></div></div>
   </div>
   <div id="bandeau-attente"></div>
   ${B ? `<div class="carte">
@@ -535,7 +548,31 @@ function vueAccueil() {
   if ($('#btn-nouvelle')) $('#btn-nouvelle').onclick = nouvelleInspection;
   if ($('#btn-abandon')) $('#btn-abandon').onclick = abandonner;
   if ($('#btn-installer')) $('#btn-installer').onclick = installer;
+  $('#btn-site').onclick = changerSite;
   dessinerHistorique(); dessinerAttente(); chargerMesInspections();
+}
+function changerSite() {
+  const p = S.session.profil || {}; const sites = S.ref?.sites || [];
+  const m = ouvrirModale(`<div class="entete"><h2>Mon site d’affectation</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+    <p class="doux" style="margin-top:0">Choisissez le site où vous travaillez maintenant. Il sera proposé automatiquement dans vos prochaines inspections.</p>
+    <div class="choix-site">${sites.map((s) => `<label class="opt"><input type="radio" name="site-choix" value="${h(s)}" ${p.site === s ? 'checked' : ''}><span>${h(s)}</span></label>`).join('') || '<p class="doux">Liste des sites indisponible : connectez-vous au réseau puis réessayez.</p>'}</div>
+    <div class="erreurs" id="err-site"></div>
+    <button class="btn prim bloc" id="ok-site" ${sites.length ? '' : 'disabled'}>Enregistrer</button>`);
+  $('#ok-site', m).onclick = async () => {
+    const choix = $('[name="site-choix"]:checked', m)?.value; const err = $('#err-site', m); err.textContent = '';
+    if (!choix) { err.textContent = 'Choisissez un site.'; return; }
+    if (choix === p.site) { fermerModale(); return; }
+    const b = $('#ok-site', m); b.disabled = true;
+    try {
+      S.session.profil = await rpc('insp_changer_site', { p_jeton: S.session.jeton, p_site: choix });
+      lsSet('insp.session', S.session); fermerModale(); toast('Site enregistré : ' + choix, 'ok');
+      if (S.brouillon && !S.brouillon.site) { S.brouillon.site = choix; lsSet('insp.brouillon', S.brouillon); }
+      vueAccueil();
+    } catch (x) {
+      if (x.session) { fermerModale(); deconnexionLocale('Session terminée : reconnectez-vous.'); return; }
+      err.textContent = x.horsLigne ? 'Pas de réseau : le site n’a pas été changé. Réessayez quand vous avez du réseau.' : x.message; b.disabled = false;
+    }
+  };
 }
 function dessinerAttente() {
   const z = $('#bandeau-attente'); if (!z) return;
@@ -987,7 +1024,7 @@ async function supRpc(nom, params = {}) {
 }
 function supDeconnexion(message) {
   if (SUP.session) fetch(`${CONFIG.URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: CONFIG.ANON, Authorization: 'Bearer ' + SUP.session.access_token } }).catch(() => {});
-  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.connus = null; arreterTempsReel();
+  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.connus = null; arreterTempsReel();
   if (message) toast(message, 'bad'); rendre();
 }
 
@@ -1046,7 +1083,7 @@ async function chargerSup() {
     SUP.connus = new Set([...(SUP.connus || []), ...soumises]);
     SUP.inspections = insp; SUP.flotte = flotte; SUP.ambulanciers = ambs; SUP.derniereMaj = new Date();
     SUP.nouvellesIds = new Set(nouvelles.map((x) => x.id));
-    if (document.body.classList.contains('mode-sup')) dessinerSup();
+    if (document.body.classList.contains('mode-sup') && SUP.onglet !== 'ambulances') dessinerSup();
     nouvelles.forEach(alerterNouvelle);
   } catch (x) { if (!x.horsLigne && SUP.session) toast(x.message, 'bad'); }
   finally { SUP.chargement = false; if (SUP.rechargerApres) { SUP.rechargerApres = false; setTimeout(chargerSup, 300); } }
@@ -1103,13 +1140,15 @@ function dessinerSup() {
     <button class="btn petit" id="btn-notif" ${!('Notification' in window) || Notification.permission !== 'default' ? 'hidden' : ''}>🔔 Activer les alertes</button>
     <button class="btn petit" id="btn-sup-deco">Se déconnecter</button></div>
   <div class="onglets"><button data-onglet="direct" class="${SUP.onglet === 'direct' ? 'actif' : ''}">En direct</button>
-    <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button></div>
+    <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
+    <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
   <div id="sup-contenu"></div>`;
   $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; dessinerSup(); });
   $('#btn-sup-deco').onclick = () => supDeconnexion();
   $('#btn-notif').onclick = async () => { await Notification.requestPermission(); dessinerSup(); };
   majHorloge();
   if (SUP.onglet === 'ambulanciers') return dessinerAmbulanciers();
+  if (SUP.onglet === 'ambulances') return dessinerGestionAmbulances();
   const liste = SUP.inspections.filter((x) => x.statut === 'soumise');
   const k = { total: liste.length, encours: enCoursActives().length, non: liste.filter((x) => x.nb_non).length,
     hs: liste.filter((x) => x.etat_vehicule && x.etat_vehicule !== 'Opérationnel').length, atraiter: liste.filter((x) => x.suivi !== 'traite' && (x.nb_non || x.etat_vehicule !== 'Opérationnel')).length };
@@ -1265,6 +1304,95 @@ function dessinerAmbulanciers() {
       catch (e) { $('#err-pin').textContent = e.message; }
     };
   });
+}
+
+/* ---------- Gestion des ambulances (liste partagée avec Ambu Track) ---------- */
+const STATUTS_AMB = { disponible: ['Disponible', 'ok'], reserve: ['Réserve', 'info'], maintenance: ['Maintenance', 'warn'], immobilisee: ['Immobilisée', 'bad'], hors_service: ['Hors service', 'bad'] };
+async function chargerGestion() {
+  try { SUP.gestion = await supRpc('insp_sup_ambulances'); }
+  catch (x) { SUP.gestion = { erreur: x.message }; }
+  if (SUP.onglet === 'ambulances' && document.body.classList.contains('mode-sup')) dessinerGestionAmbulances();
+}
+async function apresChangementAmbulance(message) {
+  toast(message, 'ok');
+  try { SUP.ref = await supRpc('insp_sup_referentiel'); } catch { /* garde l'ancien */ }
+  await chargerGestion(); if (SUP.onglet === 'ambulances') dessinerSup();
+}
+function dessinerGestionAmbulances() {
+  const z = $('#sup-contenu'); if (!z) return;
+  const G = SUP.gestion;
+  if (!G) { z.innerHTML = '<div class="carte"><p class="doux">Chargement des ambulances…</p></div>'; chargerGestion(); return; }
+  if (G.erreur) { z.innerHTML = `<div class="carte"><div class="erreurs">${h(G.erreur)}</div><button class="btn" id="g-reessayer">Réessayer</button></div>`; $('#g-reessayer').onclick = () => { SUP.gestion = null; dessinerGestionAmbulances(); }; return; }
+  const q = (SUP.gestionQ || '').trim().toLowerCase(); const voirRetirees = !!SUP.gestionRetirees;
+  const l = G.ambulances.filter((a) => (voirRetirees || a.actif) && (!q || [a.code, a.immatriculation, a.modele, a.site, a.marque].join(' ').toLowerCase().includes(q)));
+  const nbRetirees = G.ambulances.filter((a) => !a.actif).length;
+  z.innerHTML = `<div class="carte">
+    <div class="ligne" style="margin-bottom:6px"><h2 class="grand" style="margin:0">Ambulances</h2>
+      ${G.peut_creer ? '<button class="btn prim" id="g-ajouter">＋ Ajouter une ambulance</button>' : ''}</div>
+    <p class="doux petit" style="margin-top:4px">Cette liste est la même que dans Ambu Track : les ambulances actives sont proposées aux ambulanciers dans leur inspection.
+      « Retirer » masque une ambulance sans effacer son historique ; vous pouvez la remettre à tout moment.</p>
+    <div class="filtres"><input type="search" id="g-q" placeholder="Rechercher (code, immatriculation, modèle, site)" value="${h(SUP.gestionQ || '')}">
+      ${nbRetirees ? `<label><input type="checkbox" id="g-retirees" ${voirRetirees ? 'checked' : ''}> Voir les retirées (${nbRetirees})</label>` : ''}</div>
+    <div id="g-liste">${l.map((a) => {
+      const st = STATUTS_AMB[a.statut] || [a.statut, 'gris'];
+      return `<div class="vh-ligne ${a.actif ? '' : 'retiree'}"><div class="grand"><b>${h(a.code)}</b> · ${h(a.immatriculation)}
+          ${a.actif ? `<span class="etiq e-${st[1]}">${h(st[0])}</span>` : '<span class="etiq e-gris">Retirée</span>'}
+          <div class="petit doux">${h([a.marque, a.modele, a.annee].filter(Boolean).join(' ') || 'Modèle non précisé')} · ${h(a.site || 'site ?')}${a.chassis ? ' · châssis ' + h(a.chassis) : ''}</div></div>
+        <div class="actions">${a.peut_modifier ? `<button class="btn petit" data-g-modifier="${h(a.id)}">✏️ Modifier</button>` : ''}
+          ${a.peut_gerer ? (a.actif ? `<button class="btn petit" data-g-retirer="${h(a.id)}" style="color:var(--rouge)">Retirer</button>` : `<button class="btn petit vert" data-g-remettre="${h(a.id)}">Remettre</button>`) : ''}</div></div>`;
+    }).join('') || '<p class="doux">Aucune ambulance pour ces critères.</p>'}</div></div>`;
+  $('#g-q').oninput = (e) => { SUP.gestionQ = e.target.value; const pos = e.target.selectionStart; dessinerGestionAmbulances(); const n = $('#g-q'); n.focus(); n.setSelectionRange(pos, pos); };
+  if ($('#g-retirees')) $('#g-retirees').onchange = (e) => { SUP.gestionRetirees = e.target.checked; dessinerGestionAmbulances(); };
+  if ($('#g-ajouter')) $('#g-ajouter').onclick = () => formulaireAmbulance(null);
+  $$('[data-g-modifier]').forEach((b) => b.onclick = () => formulaireAmbulance(G.ambulances.find((a) => a.id === b.dataset.gModifier)));
+  $$('[data-g-retirer]').forEach((b) => b.onclick = async () => {
+    const a = G.ambulances.find((x) => x.id === b.dataset.gRetirer);
+    if (!(await confirmer(`Retirer ${a.code} (${a.immatriculation}) de la liste ? Les ambulanciers ne pourront plus la choisir. Son historique est conservé et vous pourrez la remettre.`, 'Retirer', 'rouge'))) return;
+    try { await supRpc('insp_sup_activer_ambulance', { p_id: a.id, p_actif: false }); await apresChangementAmbulance(`${a.code} retirée de la liste`); } catch (x) { toast(x.message, 'bad'); }
+  });
+  $$('[data-g-remettre]').forEach((b) => b.onclick = async () => {
+    const a = G.ambulances.find((x) => x.id === b.dataset.gRemettre);
+    try { await supRpc('insp_sup_activer_ambulance', { p_id: a.id, p_actif: true }); await apresChangementAmbulance(`${a.code} remise dans la liste`); } catch (x) { toast(x.message, 'bad'); }
+  });
+}
+function formulaireAmbulance(a) {
+  const G = SUP.gestion; const nouveau = !a; a = a || { marque: 'Toyota', categorie_permis: 'B' };
+  const sites = G.sites.filter((s) => (nouveau ? s.peut_creer : true));
+  const siteFige = !nouveau && !G.peut_creer;   // seul un superviseur ou un administrateur change le site
+  const m = ouvrirModale(`<div class="entete"><h2>${nouveau ? 'Ajouter une ambulance' : 'Modifier ' + h(a.code)}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+    <form id="f-amb" novalidate>
+      <div class="grille2">
+        <label class="champ"><span>Code <em>*</em></span><input type="text" name="code" maxlength="30" placeholder="Ex. AMB10" value="${h(a.code)}"></label>
+        <label class="champ"><span>Immatriculation <em>*</em></span><input type="text" name="immatriculation" maxlength="30" placeholder="Ex. KK-795-AA" value="${h(a.immatriculation)}" style="text-transform:uppercase"></label>
+        <label class="champ"><span>Marque</span><input type="text" name="marque" maxlength="40" value="${h(a.marque)}"></label>
+        <label class="champ"><span>Modèle</span><input type="text" name="modele" maxlength="60" placeholder="Ex. Land Cruiser 78" value="${h(a.modele)}"></label>
+        <label class="champ"><span>Année</span><input type="text" name="annee" inputmode="numeric" maxlength="4" placeholder="Ex. 2024" value="${h(a.annee)}"></label>
+        <label class="champ"><span>N° de châssis</span><input type="text" name="chassis" maxlength="40" value="${h(a.chassis)}" style="text-transform:uppercase"></label>
+        <label class="champ"><span>Site <em>*</em></span><select name="site_id" ${siteFige ? 'disabled' : ''}><option value="">— Choisir —</option>
+          ${sites.map((s) => `<option value="${h(s.id)}" ${a.site_id === s.id ? 'selected' : ''}>${h(s.nom)}</option>`).join('')}
+          ${a.site_id && !sites.some((s) => s.id === a.site_id) ? `<option value="${h(a.site_id)}" selected>${h(a.site || 'site actuel')}</option>` : ''}</select></label>
+        <label class="champ"><span>Permis requis</span><select name="categorie_permis">${['B', 'C', 'D'].map((c) => `<option ${a.categorie_permis === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="champ"><span>Kilométrage de départ</span><input type="text" name="km_initial" inputmode="numeric" maxlength="7" value="${h(a.km_initial ?? '')}"></label>
+      </div>
+      <label class="champ"><span>Notes</span><textarea name="notes" maxlength="500">${h(a.notes)}</textarea></label>
+      ${siteFige ? '<p class="petit doux">Le site ne peut être changé que par un superviseur ou un administrateur.</p>' : ''}
+      ${nouveau ? '<p class="petit doux">Statut « Disponible » et équipements standards cochés OK, comme dans Ambu Track.</p>' : ''}
+      <div class="erreurs" id="err-amb"></div>
+      <div class="ligne"><button type="button" class="btn grand" data-fermer>Annuler</button><button type="submit" class="btn prim grand">${nouveau ? 'Ajouter' : 'Enregistrer'}</button></div>
+    </form>`, true);
+  $('#f-amb', m).onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target; const err = $('#err-amb', m); err.textContent = '';
+    const d = Object.fromEntries(['code', 'immatriculation', 'marque', 'modele', 'annee', 'chassis', 'site_id', 'categorie_permis', 'km_initial', 'notes'].map((k) => [k, f[k].value.trim()]));
+    d.immatriculation = d.immatriculation.toUpperCase(); d.chassis = d.chassis.toUpperCase(); d.km_initial = d.km_initial.replace(/\s/g, '');
+    const manque = [];
+    if (!d.code) manque.push('le code'); if (!d.immatriculation) manque.push('l’immatriculation'); if (!d.site_id) manque.push('le site');
+    if (manque.length) { err.textContent = 'Indiquez ' + manque.join(', ') + '.'; return; }
+    const b = $('[type=submit]', f); b.disabled = true;
+    try {
+      const r = await supRpc('insp_sup_enregistrer_ambulance', { p_id: nouveau ? null : a.id, p_version: nouveau ? null : a.version, p_donnees: d });
+      fermerModale(); await apresChangementAmbulance(nouveau ? `Ambulance ${r.code} ajoutée` : `Ambulance ${r.code} enregistrée`);
+    } catch (x) { err.textContent = x.horsLigne ? 'Pas de connexion au serveur : rien n’a été enregistré.' : x.message; b.disabled = false; }
+  };
 }
 
 function exporterCsv() {
