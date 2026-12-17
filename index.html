@@ -200,6 +200,13 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .vh.warn{border-color:#f3c48b;background:var(--warn-c)}
 .vh.bad{border-color:#f3a29b;background:var(--rouge-c)}
 .vh.gris{background:var(--gris-c)}
+/* 1.3.0 : vert = inspectée aujourd'hui, rouge = pas encore inspectée aujourd'hui */
+.vh.fait{border:2px solid #16a34a;background:#dcfce7}
+.vh.afaire{border:2px solid #dc2626;background:#fee2e2}
+.vh .statut-jour{display:block;font-weight:800;font-size:13px;margin:4px 0 2px}
+.vh.fait .statut-jour{color:#166534}.vh.afaire .statut-jour{color:#991b1b}
+.legende-flotte{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin:-2px 0 10px}
+.legende-flotte i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
 .tab-ctrl{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:6px}
 .tab-ctrl td{border-top:1px solid var(--bord);padding:6px 4px}
 .tab-ctrl td:last-child{text-align:right;width:70px}
@@ -235,7 +242,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.2.0',
+  VERSION: '1.3.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1221,7 +1228,8 @@ function dessinerSup() {
         </div>
         <ul class="fil" id="fil"></ul></div>
     </div>
-    <div class="carte"><h2 style="margin-top:0">État des ambulances</h2><p class="doux petit" style="margin-top:-4px">Dernière inspection reçue pour chaque véhicule</p><div class="flotte" id="flotte"></div></div>
+    <div class="carte"><h2 style="margin-top:0">État des ambulances</h2><p class="doux petit" style="margin-top:-4px">Dernière inspection reçue pour chaque véhicule</p>
+      <div class="legende-flotte" id="legende-flotte"></div><div class="flotte" id="flotte"></div></div>
   </div>`;
   $('#f-periode').value = SUP.periode;
   $('#f-periode').onchange = (e) => { SUP.periode = e.target.value; SUP.connus = null; chargerSup(); };
@@ -1273,11 +1281,18 @@ function dessinerFlotte() {
   const immats = new Map();
   (SUP.ref?.ambulances || []).forEach((a) => immats.set(String(a.immatriculation || '').toUpperCase(), a));
   Object.keys(SUP.flotte).forEach((i) => { if (!immats.has(i)) immats.set(i, { immatriculation: i }); });
-  const enCours = enCoursActives();
-  z.innerHTML = [...immats.entries()].map(([immat, a]) => {
+  const enCours = enCoursActives(), auj = aujourdhui();
+  const liste = [...immats.entries()];
+  const faites = liste.filter(([immat]) => SUP.flotte[immat] && SUP.flotte[immat].date_inspection === auj).length;
+  const leg = $('#legende-flotte');
+  if (leg) leg.innerHTML = liste.length ? `<span><i style="background:#16a34a"></i><b>${faites}</b> inspectée${faites > 1 ? 's' : ''} aujourd'hui</span>
+    <span><i style="background:#dc2626"></i><b>${liste.length - faites}</b> pas encore inspectée${liste.length - faites > 1 ? 's' : ''} aujourd'hui</span>` : '';
+  z.innerHTML = liste.map(([immat, a]) => {
     const d = SUP.flotte[immat]; const c = enCours.find((x) => x.immatriculation === immat);
-    return `<button class="vh ${d ? classeEtat(d.etat_vehicule) : 'gris'}" ${d ? `data-ouvrir="${h(d.id)}"` : ''}><b>${h(a.code || immat)}</b><span class="petit">${h(immat)}</span>
-      <div class="petit" style="margin-top:4px">${d ? `<b>${h(d.etat_vehicule)}</b><br>${fDate(d.date_inspection)} ${h(d.heure)} · ${h(d.type_inspection)}<br>${d.nb_non ? d.nb_non + ' NON' : 'Conforme'} · ${h(d.ambulancier)}` : 'Jamais inspectée'}</div>
+    const fait = !!(d && d.date_inspection === auj);
+    return `<button class="vh ${fait ? 'fait' : 'afaire'}" ${d ? `data-ouvrir="${h(d.id)}"` : ''}><b>${h(a.code || immat)}</b><span class="petit">${h(immat)}</span>
+      <span class="statut-jour">${fait ? '✅ Inspectée aujourd\'hui' : '🔴 Pas encore inspectée aujourd\'hui'}</span>
+      <div class="petit">${d ? `<span class="etiq e-${classeEtat(d.etat_vehicule)}">${h(d.etat_vehicule)}</span><br>${fait ? '' : 'Dernière : '}${fDate(d.date_inspection)} ${h(d.heure)} · ${h(d.type_inspection)}<br>${d.nb_non ? d.nb_non + ' NON' : 'Conforme'} · ${h(d.ambulancier)}` : 'Jamais inspectée'}</div>
       ${c ? '<div class="petit" style="margin-top:4px;color:var(--prim);font-weight:700">● Inspection en cours</div>' : ''}</button>`;
   }).join('') || '<p class="doux">Aucune ambulance.</p>';
   $$('[data-ouvrir]', z).forEach((b) => b.onclick = () => ouvrirDetail(b.dataset.ouvrir));
