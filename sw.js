@@ -1,6 +1,6 @@
 // Inspection ambulance — service worker : ouverture hors ligne de l'application.
 // Les données (Supabase) ne passent jamais par le cache : elles sont gérées par l'application.
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CACHE_APP = 'insp-app-' + VERSION;
 const CACHE_LIB = 'insp-lib-1';
 const APP = ['./', './index.html', './manifest.webmanifest', './icone.svg', './icone-192.png', './icone-512.png'];
@@ -26,6 +26,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/jspdf-lib.js')) {   // création des PDF (superviseur) : gardée après la première utilisation
+    e.respondWith(caches.open(CACHE_LIB).then(async (c) => (await c.match(req)) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })));
+    return;
+  }
   if (req.mode === 'navigate') {   // page : réseau d'abord (dernière version), sinon copie hors ligne
     e.respondWith(fetch(req).then((r) => { if (r.ok) caches.open(CACHE_APP).then((c) => c.put('./index.html', r.clone())); return r; })
       .catch(async () => (await caches.match('./index.html')) || (await caches.match('./'))));

@@ -242,7 +242,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.4.0',
+  VERSION: '1.5.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1315,6 +1315,122 @@ function dessinerFlotte() {
   $$('[data-ouvrir]', z).forEach((b) => b.onclick = () => ouvrirDetail(b.dataset.ouvrir));
 }
 
+/* ---------- Fiche d'inspection en PDF : vrai fichier fabriqué par l'application ----------
+   Sur téléphone, window.print() faisait redémarrer la page (aperçu d'impression trop lourd avec les photos). */
+/** Texte compatible avec les polices intégrées du PDF (accents conservés, emojis et symboles retirés). */
+const pdfTxt = (s) => String(s ?? '').normalize('NFC').replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
+  .replace(/[^\n\x20-\x7e\u00a1-\u00ff\u0152\u0153\u0178\u20ac\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u2022]/g, '').trim();
+/** Les JPEG sont insérés tels quels (sans les décoder) ; le reste (signature PNG…) est converti sur fond blanc. */
+async function pdfImage(src) {
+  if (/^data:image\/jpe?g;base64,/i.test(src)) return src;
+  const img = new Image(); img.crossOrigin = 'anonymous';
+  await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('Image illisible')); img.src = src; });
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  const d = c.toDataURL('image/jpeg', 0.85); c.width = c.height = 0; return d;
+}
+const nomPdf = (x) => ['Inspection', x.code_ambulance, x.immatriculation, String(x.date_inspection || '').slice(0, 10), String(x.heure || '').replace(':', 'h'), x.type_inspection]
+  .filter(Boolean).join('_').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-') + '.pdf';
+async function creerPdf(x, a) {
+  if (!window.jspdf) await chargerScript('jspdf-lib.js').catch(() => { throw new Error('Pas de réseau : reconnectez-vous puis réessayez'); });
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  const G = 14, L = 182, BAS = 280; let y = 0;
+  const NUIT = [15, 30, 46], DOUX = [90, 105, 120], ROUGE = [176, 32, 22], VERT = [15, 122, 79], ORANGE = [170, 90, 0];
+  const style = (t, gras, coul = NUIT) => { doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(t); doc.setTextColor(...coul); };
+  const place = (hh) => { if (y + hh > BAS) { doc.addPage(); y = 16; } };
+  const titre = (t, suite = 14) => { place(9 + suite); y += 3; style(11.5, true); doc.text(pdfTxt(t), G, y + 4); doc.setDrawColor(212, 43, 31); doc.setLineWidth(0.5); doc.line(G, y + 6, G + L, y + 6); y += 8; };
+  /** Ligne de tableau : cellules { t, l (largeur), gras, coul, droite } ; une ligne très longue continue sur la page suivante. */
+  const ligne = (cel, fond) => {
+    const prep = cel.map((c) => { style(9.5, c.gras); return { ...c, l2: doc.splitTextToSize(pdfTxt(c.t) || '—', c.l - 4) }; });
+    const total = Math.max(...prep.map((c) => c.l2.length));
+    for (let i = 0; i < total;) {
+      if (y + 6.4 > BAS) { doc.addPage(); y = 16; }
+      let n = Math.min(total - i, Math.floor((BAS - y - 2.2) / 4.2));
+      if (n < total - i && total <= 12) { doc.addPage(); y = 16; n = total - i; }
+      const hh = n * 4.2 + 2.2;
+      if (fond) { doc.setFillColor(...fond); doc.rect(G, y, L, hh, 'F'); }
+      let px = G;
+      prep.forEach((c) => { style(9.5, c.gras, c.coul); const b = c.l2.slice(i, i + n); if (b.length) doc.text(b, c.droite ? px + c.l - 2 : px + 2, y + 4.2, { align: c.droite ? 'right' : 'left', lineHeightFactor: 4.2 / (9.5 * 0.3528) }); px += c.l; });
+      y += hh; doc.setDrawColor(215, 222, 230); doc.setLineWidth(0.2); doc.line(G, y, G + L, y); i += n;
+    }
+  };
+  const champ = (k, v, coul) => ligne([{ t: k, l: 62, coul: DOUX }, { t: v, l: L - 62, gras: true, coul }]);
+  const coulEtat = { ok: VERT, bad: ROUGE, warn: ORANGE }[classeEtat(x.etat_vehicule)] || NUIT;
+
+  doc.setFillColor(...NUIT); doc.rect(0, 0, 210, 25, 'F'); doc.setFillColor(212, 43, 31); doc.rect(0, 25, 210, 1.2, 'F');
+  style(15, true, [255, 255, 255]); doc.text('Inspection et remise de l’ambulance', G, 11.5);
+  style(9.5, false, [215, 224, 234]); doc.text('FORTESCUE BELINGA · Services médicaux', G, 18.5);
+  y = 31; style(14, true);
+  const tt = doc.splitTextToSize(pdfTxt(`${x.code_ambulance || ''} ${x.immatriculation || ''} — ${x.type_inspection || ''}`), L); doc.text(tt, G, y + 4); y += tt.length * 6 + 2;
+  if (a.photo) { try { const p = await pdfImage(a.photo); doc.addImage(p, 'JPEG', G + L - 18, 5 - 1, 17, 17, undefined, 'FAST'); } catch { /* portrait facultatif */ } }
+  [['Ambulancier', [nomComplet(a), fTel(a.telephone)].filter(Boolean).join(' · ')], ['Chauffeur', x.chauffeur], ['Site', x.site], ['Date et heure', `${fDate(x.date_inspection)} à ${x.heure || ''}`],
+    ['Envoyée le', fDH(x.soumis_le)], ['Kilométrage', x.km == null ? '' : `${x.km} km`], ['Carburant', x.carburant]].forEach(([k, v]) => champ(k, v));
+  if (x.latitude) champ('Position GPS', `${Number(x.latitude).toFixed(5)}, ${Number(x.longitude).toFixed(5)} (± ${Math.round(x.precision_m || 0)} m)`);
+  champ('État du véhicule', x.etat_vehicule, coulEtat);
+  champ('Non-conformités', x.nb_non ? `${x.nb_non} élément(s) NON` : 'Aucune', x.nb_non ? ROUGE : VERT);
+
+  for (const s of SECTIONS) {
+    titre(s.titre);
+    s.elements.forEach((e) => { const v = x.controles?.[s.cle]?.[e]; const non = v === 'NON';
+      ligne([{ t: e, l: L - 24, gras: non, coul: non ? ROUGE : NUIT }, { t: LIB_VAL[v] || '—', l: 24, gras: true, droite: true, coul: non ? ROUGE : v === 'OK' ? VERT : DOUX }], non ? [253, 232, 230] : null); });
+    if (x.commentaires?.[s.cle]) ligne([{ t: 'Commentaire : ' + x.commentaires[s.cle], l: L }], [238, 244, 250]);
+  }
+  titre('Défauts, actions et remise');
+  if ((x.defauts || []).length) {
+    ligne([{ t: 'N°', l: 10, gras: true }, { t: 'Défaut / emplacement', l: 72, gras: true }, { t: 'Déjà présent ?', l: 32, gras: true }, { t: 'Action / personne informée', l: 68, gras: true }], [233, 238, 244]);
+    x.defauts.forEach((d, k) => ligne([{ t: k + 1, l: 10 }, { t: d.defaut, l: 72 }, { t: d.deja_present, l: 32 }, { t: d.action, l: 68 }]));
+  } else ligne([{ t: 'Aucun défaut déclaré.', l: L, coul: DOUX }]);
+  champ('Nom du chauffeur', x.nom_chauffeur); champ('Représentant médical', x.nom_representant);
+  champ('Comparaison avec l’état précédent', x.comparaison);
+  champ('Confirmation', x.confirme ? 'Je confirme l’inspection et les observations signalées' : '—');
+  if (x.signature) {
+    place(36); y += 3; style(9.5, false, DOUX); doc.text('Signature du chauffeur', G + 2, y + 4);
+    try { const s = await pdfImage(x.signature); const p = doc.getImageProperties(s); const k = Math.min(70 / p.width, 24 / p.height); doc.addImage(s, 'JPEG', G + 62, y, p.width * k, p.height * k, undefined, 'FAST'); }
+    catch { doc.text('Signature illisible', G + 62, y + 4); }
+    y += 26; style(8.5, false, DOUX); doc.text(pdfTxt(`${x.nom_chauffeur || ''} · signé le ${fDH(x.signe_le)}`), G + 62, y + 2); y += 5;
+  } else champ('Signature du chauffeur', 'Non signée (envoyée avant la signature numérique)');
+
+  const photos = x.photos || [];
+  titre(`Annexe – Photographies (${photos.length})`, photos.length ? 62 : 14);
+  Object.entries(x.photos_commentaires || {}).filter(([, v]) => v).forEach(([k, v]) => ligne([{ t: `${k} : ${v}`, l: L }]));
+  if (!photos.length) ligne([{ t: 'Aucune photo.', l: L, coul: DOUX }]);
+  const LP = 88, HP = 52;
+  for (let i = 0; i < photos.length; i += 2) {
+    place(HP + 9); y += 2;
+    for (let c = 0; c < 2 && photos[i + c]; c++) {
+      const p = photos[i + c], px = G + c * (LP + 6);
+      doc.setFillColor(243, 246, 249); doc.rect(px, y, LP, HP, 'F');
+      try { const s = await pdfImage(p.image); const d = doc.getImageProperties(s); const k = Math.min(LP / d.width, HP / d.height); const w = d.width * k, hh = d.height * k; doc.addImage(s, 'JPEG', px + (LP - w) / 2, y + (HP - hh) / 2, w, hh, undefined, 'FAST'); }
+      catch { style(9, false, ROUGE); doc.text('Photo illisible', px + LP / 2, y + HP / 2, { align: 'center' }); }
+      style(9, true); doc.text(pdfTxt(p.vue), px, y + HP + 4.5);
+    }
+    y += HP + 7;
+    await new Promise((ok) => setTimeout(ok, 0));   // laisse respirer le téléphone entre deux rangées
+  }
+  const n = doc.getNumberOfPages(); const pied = `${x.code_ambulance || ''} ${x.immatriculation || ''} · ${fDate(x.date_inspection)} · PDF créé le ${fDH(new Date().toISOString())}`;
+  for (let i = 1; i <= n; i++) { doc.setPage(i); style(8, false, DOUX); doc.text(pdfTxt(pied), G, 290); doc.text(`Page ${i} / ${n}`, G + L, 290, { align: 'right' }); }
+  doc.setProperties({ title: pdfTxt(`Inspection ${x.code_ambulance || ''} ${x.immatriculation || ''} ${fDate(x.date_inspection)}`), author: 'Inspection ambulance' });
+  return new File([doc.output('blob')], nomPdf(x), { type: 'application/pdf' });
+}
+function telechargerFichier(f) {
+  const lien = document.createElement('a'); lien.href = URL.createObjectURL(f); lien.download = f.name;
+  document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+}
+function brancherPdf(m, x, a) {
+  let fichier = null, encours = false; const bt = $('#btn-pdf', m), bp = $('#btn-partager', m);
+  let peut = false; try { peut = !!navigator.canShare?.({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }); } catch { /* partage indisponible */ }
+  bp.hidden = !peut;
+  const lancer = async (b, action) => {
+    if (encours) return; encours = true; const lib = b.textContent; bt.disabled = bp.disabled = true; b.textContent = '⏳ Préparation du PDF…';
+    try { await new Promise((ok) => setTimeout(ok, 30)); fichier ||= await creerPdf(x, a); await action(fichier); }
+    catch (e) { if (e.name === 'NotAllowedError') toast('PDF prêt : touchez encore « Partager ».', 'ok'); else if (e.name !== 'AbortError') toast('PDF impossible : ' + e.message, 'bad', 7000); }
+    finally { encours = false; bt.disabled = bp.disabled = false; b.textContent = lib; }
+  };
+  bt.onclick = () => lancer(bt, (f) => { telechargerFichier(f); toast('✓ PDF enregistré dans Téléchargements : ' + f.name, 'ok', 7000); });
+  bp.onclick = () => lancer(bp, (f) => navigator.share({ files: [f], title: f.name }));
+}
+
 async function ouvrirDetail(id) {
   ouvrirModale('<p class="doux">Chargement…</p>', true);
   let x;
@@ -1348,11 +1464,14 @@ async function ouvrirDetail(id) {
       ${x.suivi_le ? `<p class="petit doux" style="margin-top:0">Dernier suivi : ${h(x.suivi === 'traite' ? 'traitée' : x.suivi === 'vu' ? 'vue' : 'à voir')} par ${h(x.suivi_par_nom || '')} le ${fDH(x.suivi_le)}</p>` : ''}
       <label class="champ"><span>Note (visible par l’ambulancier)</span><textarea id="suivi-note" placeholder="Ex. : rétroviseur commandé, garage prévenu">${h(x.suivi_note || '')}</textarea></label>
       <div class="ligne"><button class="btn grand" data-suivi="vu">👁 Marquer vue</button><button class="btn vert grand" data-suivi="traite">✓ Marquer traitée</button></div></div>
-    <div class="ligne no-print" style="margin-top:12px"><button class="btn grand" id="btn-imprimer">🖨 Imprimer / PDF</button><button class="btn grand" data-fermer>Fermer</button></div>`, true);
+    <div class="ligne no-print" style="margin-top:12px"><button class="btn prim grand" id="btn-pdf" style="flex:1 0 100%">📄 Enregistrer en PDF</button><button class="btn grand" id="btn-partager" hidden>📤 Partager</button><button class="btn grand" id="btn-imprimer" hidden>🖨 Imprimer</button><button class="btn grand" data-fermer>Fermer</button></div>`, true);
   $$('[data-suivi]', m).forEach((b) => b.onclick = async () => {
     try { await supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: b.dataset.suivi, p_note: $('#suivi-note').value }); toast('Suivi enregistré', 'ok'); fermerModale(); chargerSup(); }
     catch (e) { toast(e.message, 'bad'); }
   });
+  brancherPdf(m, x, a);
+  // Impression directe : ordinateur seulement (sur téléphone, l'aperçu d'impression fait redémarrer la page).
+  $('#btn-imprimer').hidden = !matchMedia('(hover:hover) and (pointer:fine)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
   $('#btn-imprimer').onclick = () => window.print();
   $$('[data-zoom]', m).forEach((img) => img.onclick = () => window.open('', '_blank')?.document.write(`<title>${h(img.alt)}</title><img src="${img.src}" style="max-width:100%">`));
   if (x.suivi === 'a_voir') supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: 'vu', p_note: x.suivi_note }).then(planifierRecharge).catch(() => {});
