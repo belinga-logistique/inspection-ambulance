@@ -242,7 +242,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.5.0',
+  VERSION: '1.6.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -453,7 +453,8 @@ function vueConnexion() {
     <p style="margin:0 0 10px"><b>Première utilisation ?</b></p>
     <a class="btn bloc" href="#/inscription" id="lien-inscription">Créer mon compte ambulancier</a>
   </div>
-  <p class="centre petit"><a href="#/superviseur">Espace superviseur</a> · version ${CONFIG.VERSION}</p>`;
+  ${BOUTON_COORD}
+  <p class="centre petit">Version ${CONFIG.VERSION}</p>`;
   const f = $('#f-connexion');
   f.onsubmit = async (e) => {
     e.preventDefault(); const err = $('[data-err]', f); err.textContent = '';
@@ -541,6 +542,8 @@ async function chargerMesInspections() {
   } catch { /* hors ligne */ }
 }
 
+/** Bascule vers le suivi : les deux connexions restent en mémoire, on ne se déconnecte d'aucun côté. */
+const BOUTON_COORD = '<a class="btn bloc" id="btn-coord" href="#/superviseur" style="margin-bottom:14px">🔁 Passer en espace coordinateur</a>';
 function vueAccueil() {
   const p = S.session.profil || {}; const B = S.brouillon;
   $('#app').innerHTML = `
@@ -558,6 +561,7 @@ function vueAccueil() {
     </div>`
     : `<button class="btn prim bloc enorme" id="btn-nouvelle" style="margin-bottom:14px">＋ Nouvelle inspection</button>`}
   ${S.installer ? '<button class="btn bloc" id="btn-installer" style="margin-bottom:14px">📲 Installer l’application sur ce téléphone</button>' : ''}
+  ${BOUTON_COORD}
   <div class="carte"><h2 style="margin-top:0">Mes inspections</h2><ul class="liste-insp" id="historique"></ul></div>`;
   if ($('#btn-nouvelle')) $('#btn-nouvelle').onclick = nouvelleInspection;
   if ($('#btn-abandon')) $('#btn-abandon').onclick = abandonner;
@@ -1017,6 +1021,7 @@ function vueProfil() {
       <label class="champ"><span>Confirmer</span><input type="password" name="n2" class="pin" inputmode="numeric" maxlength="6"></label></div>
       <div class="erreurs" data-err></div><button class="btn bloc" type="submit">Changer le PIN</button></form></div>
   ${S.installer ? '<button class="btn bloc" id="btn-installer" style="margin-bottom:14px">📲 Installer l’application</button>' : ''}
+  ${BOUTON_COORD}
   <button class="btn bloc" id="btn-retour" style="margin-bottom:10px">← Retour à l’accueil</button>
   <button class="btn bloc" id="btn-deco" style="color:var(--rouge)">Se déconnecter</button>
   <p class="centre petit doux">Version ${CONFIG.VERSION}</p>`;
@@ -1082,22 +1087,24 @@ function supDeconnexion(message) {
 }
 
 function rendreSup() {
+  const retour = !document.body.classList.contains('mode-sup');   // on revient de l'espace ambulancier
   document.body.classList.add('mode-sup'); $('#btn-avatar').hidden = true;
   $('#titre-haut').textContent = 'Suivi des inspections'; majIndicateurDirect();
   if (!SUP.session) return vueSupConnexion();
   if (!SUP.ref) return demarrerSup();
   dessinerSup();
+  if (retour) { chargerSup(); demarrerTempsReel(); lancerMinuteur(); }   // le direct était arrêté : on le relance avec des données à jour
 }
 function vueSupConnexion() {
   $('#app').innerHTML = `<div class="carte" style="max-width:460px;margin:20px auto">
-    <h1 style="margin-top:0">Espace superviseur</h1>
+    <h1 style="margin-top:0">Espace coordinateur</h1>
     <p class="doux">Connectez-vous avec votre compte Ambu Track (administrateur, superviseur, point focal ou coordinateur).</p>
     <form id="f-sup" novalidate>
       <label class="champ"><span>E-mail</span><input type="email" name="email" autocomplete="username" required></label>
       <label class="champ"><span>Mot de passe</span><input type="password" name="mdp" autocomplete="current-password" required></label>
       <div class="erreurs" data-err></div>
       <button class="btn prim bloc" type="submit">Se connecter</button>
-    </form></div><p class="centre petit"><a href="#/">Espace ambulancier</a></p>`;
+    </form></div><a class="btn bloc" id="btn-ambulancier" href="#/" style="max-width:460px;margin:0 auto">🔁 Retour à l’espace ambulancier</a>`;
   $('#f-sup').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; const err = $('[data-err]', f); err.textContent = '';
     const b = $('button', f); b.disabled = true;
@@ -1111,7 +1118,9 @@ async function demarrerSup() {
     if (!(await supRpc('insp_est_superviseur'))) { supDeconnexion(); $('#app').insertAdjacentHTML('afterbegin', '<div class="erreurs" style="max-width:460px;margin:20px auto">Ce compte n’a pas accès au suivi des inspections (rôle superviseur, point focal, coordinateur ou administrateur requis).</div>'); return; }
     SUP.ref = await supRpc('insp_sup_referentiel');
   } catch (x) { if (SUP.session) $('#app').innerHTML = `<div class="erreurs">${h(x.message)}</div><button class="btn" onclick="location.reload()">Réessayer</button>`; return; }
-  await chargerSup(); demarrerTempsReel();
+  await chargerSup(); demarrerTempsReel(); lancerMinuteur();
+}
+function lancerMinuteur() {
   clearInterval(SUP.minuteur);
   let tours = 0;
   SUP.minuteur = setInterval(() => {
@@ -1203,11 +1212,13 @@ const enCoursActives = () => SUP.inspections.filter((x) => x.statut === 'en_cour
 function dessinerSup() {
   const moi = SUP.ref?.moi || {};
   $('#app').innerHTML = `
-  <div class="ligne" style="margin-bottom:6px"><div class="grand"><h1 style="margin:4px 0">Suivi des inspections d’ambulance</h1>
+  <div class="ligne" style="margin-bottom:6px"><div class="grand" style="flex:1 1 300px"><h1 style="margin:4px 0">Suivi des inspections d’ambulance</h1>
     <div class="doux petit">${h(moi.nom || SUP.session.email || '')} · <span class="horloge" id="horloge"></span> (heure du Gabon) · mis à jour <span id="maj"></span></div></div>
     <button class="btn petit" id="btn-sup-actualiser" title="Recharger les inspections, les ambulances et les ambulanciers">🔄 Actualiser</button>
     <button class="btn petit" id="btn-notif" ${!('Notification' in window) || Notification.permission !== 'default' ? 'hidden' : ''}>🔔 Activer les alertes</button>
     <button class="btn petit" id="btn-sup-deco">Se déconnecter</button></div>
+  <div class="ligne" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><a class="btn petit" id="btn-ambulancier" href="#/accueil" style="flex:1;white-space:nowrap">🔁 Espace ambulancier</a>
+    ${moi.role === 'admin' ? '<a class="btn petit" id="btn-admin" href="https://belinga-logistique.github.io/ambu-track/#/admin?onglet=utilisateurs" style="flex:1;white-space:nowrap">⚙️ Administration</a>' : ''}</div>
   <div class="onglets"><button data-onglet="direct" class="${SUP.onglet === 'direct' ? 'actif' : ''}">En direct</button>
     <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
     <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
