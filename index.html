@@ -300,6 +300,10 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 #btn-nouvelle::before,#btn-reprendre::before{content:"";position:absolute;left:0;right:0;bottom:12px;height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 46px)}
 @keyframes ms-arrive{from{transform:translateX(-230px)}}
 .liste-insp li{padding:16px 2px}.liste-insp b{font-size:18px;letter-spacing:-.02em}
+.tab-docs{width:100%;border-collapse:collapse;font-size:15px}.tab-docs th{text-align:left;font-size:13.5px;color:var(--doux);padding:0 8px 8px 0}
+.tab-docs td{border-top:1px solid var(--bord);padding:11px 8px 11px 0;vertical-align:top;overflow-wrap:anywhere}.tab-docs td:first-child{width:27%}.tab-docs td:nth-child(3){width:32%;padding-right:0}
+.tab-docs .btn.lien{padding:4px 0;min-height:0}.delai{font-weight:700;font-size:14px}.delai.bad{color:var(--rouge)}.delai.warn{color:var(--warn)}.delai.ok{color:var(--ok)}
+.docs-kpis{grid-template-columns:repeat(4,1fr)}@media(max-width:900px){.docs-kpis{grid-template-columns:repeat(2,1fr)}}.kpi.eteint{opacity:.45}
 .date-doc{margin:0 0 8px}.date-doc span{font-size:14.5px;font-weight:500}
 .su-doc{border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:14.5px;font-weight:500}
 .su-doc.ok{background:var(--ok-c);color:#0b5a3a}.su-doc.warn{background:var(--warn-c);color:#7a3d00}.su-doc.bad{background:var(--rouge-c);color:var(--rouge-f);font-weight:700}
@@ -404,7 +408,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.5.0',
+  VERSION: '2.6.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1416,7 +1420,7 @@ async function supRpc(nom, params = {}) {
 }
 function supDeconnexion(message) {
   if (SUP.session) fetch(`${CONFIG.URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: CONFIG.ANON, Authorization: 'Bearer ' + SUP.session.access_token } }).catch(() => {});
-  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.reparations = null; SUP.connus = null; arreterTempsReel();
+  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.reparations = null; SUP.documents = null; SUP.connus = null; arreterTempsReel();
   if (message) toast(message, 'bad'); rendre();
 }
 
@@ -1481,6 +1485,7 @@ async function chargerSup() {
     SUP.nouvellesIds = new Set(nouvelles.map((x) => x.id));
     if (document.body.classList.contains('mode-sup') && SUP.onglet === 'archives') { majHorloge(); chargerArchives(); }
     else if (document.body.classList.contains('mode-sup') && SUP.onglet === 'anomalies') { majHorloge(); chargerAnomalies(); }   // sans effacer la recherche en cours
+    else if (document.body.classList.contains('mode-sup') && SUP.onglet === 'documents') { majHorloge(); chargerDocuments(); }
     else if (document.body.classList.contains('mode-sup') && SUP.onglet !== 'ambulances') dessinerSup();
     nouvelles.forEach(alerterNouvelle);
   } catch (x) { if (!x.horsLigne && SUP.session) toast(x.message, 'bad'); }
@@ -1559,16 +1564,18 @@ function dessinerSup() {
   <div class="onglets"><button data-onglet="direct" class="${SUP.onglet === 'direct' ? 'actif' : ''}">En direct</button>
     <button data-onglet="archives" class="${SUP.onglet === 'archives' ? 'actif' : ''}">📚 Toutes les inspections</button>
     <button data-onglet="anomalies" class="${SUP.onglet === 'anomalies' ? 'actif' : ''}">⚠️ Anomalies</button>
+    <button data-onglet="documents" class="${SUP.onglet === 'documents' ? 'actif' : ''}">📄 Documents</button>
     <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
     <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
   <div id="sup-contenu"></div>`;
-  $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; if (SUP.onglet === 'anomalies') ANO.veh = ''; dessinerSup(); });
+  $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; if (SUP.onglet === 'anomalies') ANO.veh = ''; if (SUP.onglet === 'documents') DOCT.filtre = ''; dessinerSup(); });
   $('#btn-sup-deco').onclick = () => supDeconnexion();
   $('#btn-sup-actualiser').onclick = actualiserSup;
   $('#btn-notif').onclick = async () => { await Notification.requestPermission(); dessinerSup(); };
   majHorloge();
   if (SUP.onglet === 'archives') return dessinerArchives();
   if (SUP.onglet === 'anomalies') return dessinerAnomalies();
+  if (SUP.onglet === 'documents') return dessinerDocuments();
   if (SUP.onglet === 'ambulanciers') return dessinerAmbulanciers();
   if (SUP.onglet === 'ambulances') return dessinerGestionAmbulances();
   const liste = SUP.inspections.filter((x) => x.statut === 'soumise');
@@ -2221,6 +2228,90 @@ async function creerPdfAnomalies(carnets, droite, nomFichier) {
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...BORD); doc.setLineWidth(0.3); doc.line(G, 201, G + L, 201); style(8.5, false, DOUX); doc.text(pdfTxt(`Inspection ambulance · Belinga · Document créé le ${fDH(new Date().toISOString())}`), G, 205.5); doc.text(`Page ${i} / ${n}`, G + L, 205.5, { align: 'right' }); }
   doc.setProperties({ title: pdfTxt('Carnet des anomalies - ' + droite), author: 'Inspection ambulance' });
   return new File([doc.output('blob')], nomFichier, { type: 'application/pdf' });
+}
+
+/* ---------- 2.6 : documents de toutes les ambulances ----------
+   Pour chaque document, on garde l'information la plus récente entre Ambu Track et les inspections. */
+const DOCT = { filtre: '' };
+const DOC_GROUPES = [['expire', 'Expirés ou signalés NON', 'Expirés / NON', 'bad'], ['bientot', 'Expirent bientôt (30 jours ou moins)', 'Expirent bientôt', 'warn'], ['ajour', 'Documents à jour', 'À jour', 'ok'], ['vide', 'Non renseignés', 'Non renseignés', '']];
+const joursAvant = (d) => Math.round((new Date(d + 'T12:00:00Z') - new Date(aujourdhui() + 'T12:00:00Z')) / 864e5);
+function etatDocuments() {
+  const D = SUP.documents, l = [];
+  for (const a of D.ambulances) for (const [nom, type] of Object.entries(DOCS)) {
+    const veh = cleVeh(a.immatriculation), quand = (x) => new Date(`${x.date_inspection}T${x.heure}:00+01:00`);
+    const vues = D.inspections.filter((x) => cleVeh(x.immatriculation) === veh && ['OK', 'NON'].includes(x.reponses?.[nom]));   // de la plus récente à la plus ancienne
+    const at = a.docs[type], majAt = at ? new Date(at.maj) : null, derniere = vues[0], datee = vues.find((x) => x.documents?.[nom]);
+    const parInsp = datee && (!at?.fin || quand(datee) > majAt), fin = parInsp ? datee.documents[nom] : at?.fin || null;
+    const repare = derniere && D.reparations.some((q) => q.vehicule === veh && q.cle === 'ctrl:' + cleTexte(nom) && new Date(q.le) >= quand(derniere));
+    const refuse = derniere?.reponses[nom] === 'NON' && !repare && (!at || quand(derniere) > majAt);
+    const n = fin ? joursAvant(fin) : null, vu = (x) => `Vu par ${x.ambulancier} le ${fDate(x.date_inspection)}`;
+    const o = { a, nom, fin, n, insp: refuse ? derniere : parInsp ? datee : !at && derniere ? derniere : null };
+    if (n !== null && n < 0) Object.assign(o, { g: 'expire', delai: `Dépassé depuis ${pl(-n, 'jour')}` });
+    else if (refuse) Object.assign(o, { g: 'expire', delai: 'Signalé NON' });
+    else if (n !== null) Object.assign(o, { g: n <= 30 ? 'bientot' : 'ajour', delai: n ? `Dans ${pl(n, 'jour')}` : 'Aujourd’hui' });
+    else if (at || derniere?.reponses[nom] === 'OK') Object.assign(o, { g: 'ajour', delai: nom === 'Carte grise' ? 'Présente' : 'Date non notée' });
+    else o.g = 'vide';
+    o.source = refuse ? `Signalé par ${derniere.ambulancier} le ${fDate(derniere.date_inspection)}${derniere.commentaire ? ' : ' + derniere.commentaire : ''}` : o.insp ? vu(o.insp) : at ? 'Ambu Track' + (at.numero ? ' · n° ' + at.numero : '') : '';
+    l.push(o);
+  }
+  return l.sort((x, y) => (x.fin || '9999').localeCompare(y.fin || '9999') || (x.a.code || '').localeCompare(y.a.code || '', 'fr', { numeric: true }));
+}
+/** Documents manquants regroupés : une ligne par ambulance. */
+function manquants(l) { const m = new Map(); l.filter((o) => o.g === 'vide').forEach((o) => { if (!m.has(o.a.id)) m.set(o.a.id, { a: o.a, noms: [] }); m.get(o.a.id).noms.push(o.nom); }); return [...m.values()].sort((x, y) => (x.a.code || '').localeCompare(y.a.code || '', 'fr', { numeric: true })); }
+async function chargerDocuments() {
+  try { SUP.documents = await supRpc('insp_sup_documents'); if (SUP.onglet === 'documents') contenuDocuments(); }
+  catch (x) { if (!SUP.documents && $('#docs')) { $('#docs').innerHTML = `<div class="erreurs">${h(x.horsLigne ? 'Pas de réseau : impossible de charger les documents.' : x.message)}</div><button class="btn" id="docs-re">Réessayer</button>`; $('#docs-re').onclick = chargerDocuments; } }
+}
+function dessinerDocuments() {
+  $('#sup-contenu').innerHTML = '<div id="docs"><div class="carte"><p class="doux">Chargement des documents…</p></div></div>';
+  if (SUP.documents) contenuDocuments(); chargerDocuments();
+}
+function contenuDocuments() {
+  const z = $('#docs'); if (!z) return; const l = etatDocuments(), nb = (g) => l.filter((o) => o.g === g).length;
+  const table = (g, ton) => (g === 'vide'
+    ? `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Documents à renseigner</th></tr></thead><tbody>${manquants(l).map((q) => `<tr><td><b>${h(q.a.code)}</b><br><span class="petit doux">${h(q.a.immatriculation)}</span></td><td>${q.noms.map(h).join('<br>')}</td></tr>`).join('')}</tbody></table>`
+    : `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Document</th><th>Expiration</th></tr></thead><tbody>${l.filter((o) => o.g === g).map((o) => `<tr><td><b>${h(o.a.code)}</b><br><span class="petit doux">${h(o.a.immatriculation)}</span></td>
+      <td><b>${h(o.nom)}</b><br><span class="petit doux">${h(o.source)}</span>${o.insp ? `<br><button type="button" class="btn lien petit" data-voir="${h(o.insp.id)}">Voir l’inspection</button>` : ''}</td>
+      <td>${o.fin ? `<b>${fDate(o.fin)}</b><br>` : ''}<span class="delai ${ton}">${h(o.delai)}</span></td></tr>`).join('')}</tbody></table>`);
+  const vus = DOC_GROUPES.filter(([g]) => (DOCT.filtre ? g === DOCT.filtre : nb(g) || g === 'ajour' || g === 'bientot'));
+  z.innerHTML = `<div class="kpis docs-kpis">${DOC_GROUPES.map(([g, , court, ton]) => `<button type="button" class="kpi ${ton}${DOCT.filtre && DOCT.filtre !== g ? ' eteint' : ''}" data-g="${g}" aria-pressed="${DOCT.filtre === g}"><b>${nb(g)}</b><span>${court}</span></button>`).join('')}</div>
+    ${DOCT.filtre ? '<button type="button" class="btn petit" id="docs-tout" style="margin-bottom:12px">← Voir tous les documents</button>' : ''}
+    ${vus.map(([g, titre, , ton]) => `<div class="carte" data-groupe="${g}"><h2 style="margin-top:0">${titre} (${nb(g)})</h2>${nb(g) ? table(g, ton) : `<p class="doux">${{ bientot: 'Aucun document n’expire dans les 30 prochains jours.', ajour: 'Aucun document à jour pour l’instant.', expire: 'Aucun document expiré.', vide: 'Tout est renseigné.' }[g]}</p>`}</div>`).join('')}
+    <div class="carte"><p class="doux" style="margin-top:0">Ce tableau se remplit tout seul avec les inspections. Vous pouvez aussi enregistrer un document dans Ambu Track.</p>
+      <div class="ligne"><button class="btn prim grand" id="docs-pdf">📄 PDF des documents</button><button class="btn grand" id="docs-part" hidden>📤 Partager</button>
+      <a class="btn grand" href="https://belinga-logistique.github.io/ambu-track/#/entretien?onglet=documents">＋ Enregistrer un document</a></div></div>`;
+  $$('[data-g]', z).forEach((b) => b.onclick = () => { DOCT.filtre = DOCT.filtre === b.dataset.g ? '' : b.dataset.g; contenuDocuments(); });
+  if ($('#docs-tout')) $('#docs-tout').onclick = () => { DOCT.filtre = ''; contenuDocuments(); };
+  $$('[data-voir]', z).forEach((b) => b.onclick = () => ouvrirDetail(b.dataset.voir));
+  boutonsPdf($('#docs-pdf'), $('#docs-part'), () => creerPdfDocuments(l, vus.map((q) => q[0])));
+}
+/** Tableau des documents en PDF, mêmes couleurs que les autres PDF. */
+async function creerPdfDocuments(l, groupes) {
+  const doc = await nouveauPdf('portrait'), G = 14, L = 182, BAS = 280, { VERT, JAUNE, TEXTE, DOUX, ROUGE, BORD } = PDFC, ORANGE = [150, 80, 0]; let y = 0;
+  const TON = { expire: ROUGE, bientot: ORANGE, ajour: VERT, vide: [70, 86, 106] };
+  const style = (t2, gras, coul = TEXTE) => { doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(t2); doc.setTextColor(...coul); };
+  const page = async (nouvelle) => { if (nouvelle) doc.addPage(); await pdfBandeau(doc, 'Documents des ambulances', `Situation au ${fDate(aujourdhui())} · Services médicaux · Belinga`, 27, G); y = 37; };
+  await page(false);
+  for (const g of groupes) {
+    const vide = g === 'vide', lignes = vide ? manquants(l) : l.filter((o) => o.g === g), n = l.filter((o) => o.g === g).length, coul = TON[g];
+    const cols = vide ? [['Ambulance', 50], ['Documents à renseigner', 132]] : [['Ambulance', 40], ['Document', 92], ['Expiration', 50]];
+    const entete = (suite) => { doc.setFillColor(...coul); doc.roundedRect(G, y, L, 9, 1.8, 1.8, 'F'); doc.setFillColor(...JAUNE); doc.rect(G + 3, y + 2, 1.3, 5, 'F'); style(12.5, true, [255, 255, 255]); doc.text(pdfTxt(`${DOC_GROUPES.find((q) => q[0] === g)[1]} (${n})${suite ? ' – suite' : ''}`), G + 6.5, y + 6.1); y += 9;
+      if (!lignes.length) return; doc.setFillColor(233, 238, 244); doc.rect(G, y, L, 7, 'F'); style(9.5, true); let px = G; cols.forEach(([c, w]) => { doc.text(pdfTxt(c), px + 2, y + 4.8); px += w; }); y += 7; };
+    if (y + 34 > BAS) await page(true); entete(false);
+    if (!lignes.length) { style(10, false, DOUX); doc.text('Aucun document dans cette liste.', G + 2, y + 6); y += 9; }
+    for (const o of lignes) {
+      const cel = [[[o.a.code || '', 1], [o.a.immatriculation || '', 0, DOUX]], ...(vide ? [[[o.noms.join(', '), 0]]] : [[[o.nom, 1], [o.source, 0, DOUX]], [o.fin && [fDate(o.fin), 1], [o.delai, 1, coul]]])]
+        .map((c, k) => c.filter(Boolean).flatMap(([s, gr, cc]) => { style(9.5, gr); return doc.splitTextToSize(pdfTxt(s) || '–', cols[k][1] - 4).map((q) => [q, gr, cc]); }).slice(0, 40));
+      const hh = Math.max(...cel.map((c) => c.length)) * 4.3 + 3.4; if (y + hh > BAS) { await page(true); entete(true); }
+      let px = G; cel.forEach((c, k) => { c.forEach(([s, gr, cc], q) => { style(9.5, gr, cc || TEXTE); doc.text(s, px + 2, y + 5 + q * 4.3); }); px += cols[k][1]; });
+      y += hh; doc.setDrawColor(...BORD); doc.setLineWidth(0.2); doc.line(G, y, G + L, y);
+    }
+    y += 8;
+  }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); style(8, false, DOUX); doc.text(pdfTxt(`Inspection ambulance · Belinga · PDF créé le ${fDH(new Date().toISOString())}`), G, 290); doc.text(`Page ${i} / ${n}`, G + L, 290, { align: 'right' }); }
+  doc.setProperties({ title: 'Documents des ambulances', author: 'Inspection ambulance' });
+  return new File([doc.output('blob')], `Documents-ambulances-${aujourdhui()}.pdf`, { type: 'application/pdf' });
 }
 
 function dessinerAmbulanciers() {
