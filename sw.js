@@ -1,6 +1,6 @@
 // Inspection ambulance — service worker : ouverture hors ligne de l'application.
 // Les données (Supabase) ne passent jamais par le cache : elles sont gérées par l'application.
-const VERSION = '2.11.0';
+const VERSION = '2.12.0';
 const CACHE_APP = 'insp-app-' + VERSION;
 const CACHE_LIB = 'insp-lib-1';
 const APP = ['./', './index.html', './manifest.webmanifest', './icone.svg', './icone-192.png', './icone-512.png', './polices/space-grotesk-latin-500-normal.woff2', './polices/space-grotesk-latin-700-normal.woff2'];
@@ -15,7 +15,26 @@ self.addEventListener('activate', (e) => {
     await self.clients.claim();
   })());
 });
-self.addEventListener('message', (e) => { if (e.data === 'activer') self.skipWaiting(); });
+self.addEventListener('message', (e) => { if (e.data === 'activer') self.skipWaiting(); if (e.data === 'cloche ?') e.ports[0]?.postMessage('oui'); });
+
+// Cloche des coordinateurs : message à chaque nouvelle inspection, même application fermée.
+self.addEventListener('push', (e) => {
+  let m = {}; try { m = e.data.json(); } catch { /* message vide */ }
+  e.waitUntil(self.registration.showNotification(m.titre || '🚑 Nouvelle inspection', {
+    body: m.corps || 'Une ambulance vient d’être inspectée.', icon: './icone-192.png', tag: m.tag || 'inspection', renotify: true,
+    vibrate: [250, 120, 250], lang: 'fr', data: { url: m.url || './#/superviseur' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const cible = new URL(e.notification.data?.url || './#/superviseur', self.registration.scope).href;
+  e.waitUntil((async () => {
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      if (!c.url.startsWith(self.registration.scope)) continue;
+      try { await c.focus(); await c.navigate(cible); return; } catch { /* fenêtre suivante */ }
+    }
+    await self.clients.openWindow(cible);
+  })());
+});
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;

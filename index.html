@@ -424,7 +424,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.11.0',
+  VERSION: '2.12.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1513,6 +1513,7 @@ function rendreSup() {
   if (!SUP.session) return vueSupConnexion();
   if (!SUP.ref) return demarrerSup();
   dessinerSup();
+  ouvrirFicheDemandee();
   if (retour) { chargerSup(); demarrerTempsReel(); lancerMinuteur(); }   // le direct était arrêté : on le relance avec des données à jour
 }
 function vueSupConnexion() {
@@ -1538,7 +1539,7 @@ async function demarrerSup() {
     if (!(await supRpc('insp_est_superviseur'))) { supDeconnexion(); $('#app').insertAdjacentHTML('afterbegin', '<div class="erreurs" style="max-width:460px;margin:20px auto">Ce compte n’a pas accès au suivi des inspections (rôle superviseur, point focal, coordinateur ou administrateur requis).</div>'); return; }
     SUP.ref = await supRpc('insp_sup_referentiel');
   } catch (x) { if (SUP.session) $('#app').innerHTML = `<div class="erreurs">${h(x.message)}</div><button class="btn" onclick="location.reload()">Réessayer</button>`; return; }
-  await chargerSup(); demarrerTempsReel(); lancerMinuteur();
+  await chargerSup(); demarrerTempsReel(); lancerMinuteur(); verifierCloche(); ouvrirFicheDemandee();
 }
 function lancerMinuteur() {
   clearInterval(SUP.minuteur);
@@ -1594,7 +1595,86 @@ function alerterNouvelle(x) {
   const msg = `Nouvelle inspection : ${x.code_ambulance || ''} ${x.immatriculation} par ${nomComplet(a)} — ${x.nb_non ? x.nb_non + ' NON' : 'conforme'} · ${x.etat_vehicule}`;
   toast(msg, x.nb_non || x.etat_vehicule !== 'Opérationnel' ? 'bad' : 'ok', 8000);
   try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(); const g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = x.nb_non ? 660 : 880; g.gain.value = 0.08; o.start(); o.stop(c.currentTime + 0.25); } catch { /* son impossible */ }
-  try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification('Inspection ambulance', { body: msg, icon: 'icone-192.png' }); } catch { /* notification impossible */ }
+  try { if (!CLOCHE.actif && 'Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification('Inspection ambulance', { body: msg, icon: 'icone-192.png' }); } catch { /* notification impossible */ }
+}
+/* ---------- 2.12 : cloche — message sur le téléphone à chaque nouvelle inspection, même application fermée ---------- */
+const CLOCHE = { actif: false, occupe: false };
+const clocheVoulue = (v) => { if (v === undefined) return !!lsGet('insp.cloche'); lsSet('insp.cloche', v ? 1 : null); };
+const clochePossible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const attendre = (promesse, ms, texte) => Promise.race([promesse, new Promise((_, ko) => setTimeout(() => ko(new Error(texte)), ms))]);
+function dessinerCloche() {
+  const b = $('#btn-notif'); if (!b) return;
+  b.disabled = CLOCHE.occupe; b.className = 'btn petit ' + (CLOCHE.actif ? 'vert' : 'prim');
+  b.textContent = CLOCHE.occupe ? '⏳ Activation…' : CLOCHE.actif ? '🔔 Cloche activée' : '🔔 Activer la cloche';
+}
+/** Le service worker en place sait-il recevoir les messages ? (l'ancien, d'avant la 2.12, ne sait pas) */
+function clocheComprise(sw) {
+  return new Promise((ok) => { const c = new MessageChannel(); const t = setTimeout(() => ok(false), 2000); c.port1.onmessage = () => { clearTimeout(t); ok(true); }; sw.postMessage('cloche ?', [c.port2]); });
+}
+async function abonnerCloche() {
+  const reg = await attendre(navigator.serviceWorker.ready, 15000, 'L’application n’est pas prête : fermez-la, rouvrez-la puis réessayez.');
+  if (!(await clocheComprise(reg.active))) {   // ancienne version encore en place : on la remplace, la page se recharge et l'activation reprend seule
+    await reg.update().catch(() => {});
+    for (let k = 0; k < 40 && !reg.waiting; k++) await new Promise((ok) => setTimeout(ok, 500));
+    if (reg.waiting) { reg.waiting.postMessage('activer'); await new Promise((ok) => setTimeout(ok, 6000)); }
+    if (!(await clocheComprise(reg.active))) throw new Error('Fermez puis rouvrez l’application pour terminer l’activation.');
+  }
+  const cle = await supRpc('insp_push_cle');
+  const octets = Uint8Array.from(atob(cle.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  let ab = await reg.pushManager.getSubscription();
+  if (ab && ab.options?.applicationServerKey && String(new Uint8Array(ab.options.applicationServerKey)) !== String(octets)) { await ab.unsubscribe(); ab = null; }
+  if (!ab) ab = await attendre(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets }), 30000, 'Le téléphone ne répond pas : vérifiez le réseau puis réessayez.');
+  await supRpc('insp_push_abonner', { p_abonnement: ab.toJSON(), p_appareil: navigator.userAgent });
+  CLOCHE.actif = true; return ab;
+}
+async function essayerCloche() {
+  const ab = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (!ab) throw new Error('La cloche n’est plus active sur ce téléphone.');
+  await supRpc('insp_push_essai', { p_endpoint: ab.endpoint });
+}
+/** Au démarrage de l'espace coordinateur : reprend une activation en cours et garde l'abonnement à jour. */
+async function verifierCloche() {
+  if (CLOCHE.occupe || !clocheVoulue() || !clochePossible() || Notification.permission !== 'granted') return;
+  const premier = lsGet('insp.cloche') === 'encours';
+  try { await abonnerCloche(); lsSet('insp.cloche', 1); if (premier) { await essayerCloche(); toast('🔔 Cloche activée : un message d’essai arrive.', 'ok', 6000); } }
+  catch (x) { CLOCHE.actif = false; if (premier) toast(x.message, 'bad', 7000); }
+  dessinerCloche();
+}
+async function couperCloche() {
+  clocheVoulue(false); CLOCHE.actif = false;
+  if (!clochePossible()) return;
+  const reg = await navigator.serviceWorker.getRegistration(); const ab = reg && await reg.pushManager.getSubscription();
+  if (!ab) return;
+  try { await supRpc('insp_push_desabonner', { p_endpoint: ab.endpoint }); } finally { await ab.unsubscribe().catch(() => {}); }
+}
+async function toucherCloche() {
+  if (CLOCHE.occupe) return;
+  if (CLOCHE.actif) {
+    const m = ouvrirModale(`<div class="entete"><h2>🔔 Cloche activée</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+      <p style="margin-top:0">Ce téléphone reçoit un message à chaque nouvelle inspection d’ambulance, même quand l’application est fermée.</p>
+      <button type="button" class="btn prim bloc" id="cloche-essai" style="margin-bottom:10px">Envoyer un message d’essai</button>
+      <button type="button" class="btn bloc" id="cloche-couper">🔕 Couper la cloche</button>`);
+    $('#cloche-essai', m).onclick = async () => { try { await essayerCloche(); fermerModale(); toast('Message d’essai envoyé.', 'ok'); } catch (x) { toast(x.message, 'bad'); } };
+    $('#cloche-couper', m).onclick = async () => { fermerModale(); try { await couperCloche(); toast('Cloche coupée sur ce téléphone.', 'ok'); } catch (x) { toast(x.message, 'bad'); } dessinerCloche(); };
+    return;
+  }
+  const expliquer = (titre, pas) => ouvrirModale(`<div class="entete"><h2>${titre}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div><ol style="padding-left:22px;line-height:1.6;margin-top:0">${pas.map((x) => `<li style="margin-bottom:8px">${x}</li>`).join('')}</ol>`);
+  if (!clochePossible()) return expliquer('Cloche non disponible ici', /iphone|ipad/i.test(navigator.userAgent)
+    ? ['Dans Safari, touchez <b>Partager</b> puis <b>Sur l’écran d’accueil</b>.', 'Ouvrez l’application avec sa nouvelle icône.', 'Revenez ici et touchez <b>Activer la cloche</b>.'] : ['Ouvrez l’application dans <b>Google Chrome</b>.', 'Revenez ici et touchez <b>Activer la cloche</b>.']);
+  CLOCHE.occupe = true; dessinerCloche();
+  try {
+    const p = await Notification.requestPermission();
+    if (p === 'denied') { expliquer('Notifications bloquées', ['Dans Chrome, touchez l’icône à gauche de l’adresse, puis <b>Autorisations</b>. Si l’application est installée : appui long sur son icône, puis <b>Infos</b>.', 'Autorisez les <b>Notifications</b>.', 'Revenez ici et touchez <b>Activer la cloche</b>.']); return; }
+    if (p !== 'granted') { toast('Touchez « Autoriser » pour recevoir les messages.', 'bad', 6000); return; }
+    lsSet('insp.cloche', 'encours'); await abonnerCloche(); lsSet('insp.cloche', 1);
+    await essayerCloche(); toast('🔔 Cloche activée : un message d’essai arrive.', 'ok', 6000);
+  } catch (x) { toast(x.message || 'Activation impossible sur ce téléphone.', 'bad', 7000); }
+  finally { CLOCHE.occupe = false; dessinerCloche(); }
+}
+/** Lien d'un message : ouvre directement la fiche de l'inspection. */
+function ouvrirFicheDemandee() {
+  const id = /[?&]fiche=([0-9a-f-]{36})/i.exec(location.hash)?.[1]; if (!id || !SUP.ref) return;
+  history.replaceState(null, '', '#/superviseur'); ouvrirDetail(id);
 }
 function chargerScript(src) { return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error('script')); document.head.appendChild(s); }); }
 async function demarrerTempsReel() {
@@ -1638,7 +1718,7 @@ function dessinerSup() {
   <div class="ligne" style="margin-bottom:6px"><div class="grand" style="flex:1 1 300px"><h1 style="margin:4px 0">Suivi des inspections d’ambulance</h1>
     <div class="doux petit">${h(moi.nom || SUP.session.email || '')} · <span class="horloge" id="horloge"></span> (heure du Gabon) · mis à jour <span id="maj"></span></div></div>
     <button class="btn petit" id="btn-sup-actualiser" title="Recharger les inspections, les ambulances et les ambulanciers">🔄 Actualiser</button>
-    <button class="btn petit" id="btn-notif" ${!('Notification' in window) || Notification.permission !== 'default' ? 'hidden' : ''}>🔔 Activer les alertes</button>
+    <button class="btn petit" id="btn-notif"></button>
     <button class="btn petit" id="btn-sup-deco">Se déconnecter</button></div>
   <div class="ligne" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><a class="btn petit" id="btn-ambulancier" href="#/accueil" style="flex:1;white-space:nowrap">🔁 Espace ambulancier</a>
     ${moi.role === 'admin' ? '<a class="btn petit" id="btn-admin" href="https://belinga-logistique.github.io/ambu-track/#/admin?onglet=utilisateurs" style="flex:1;white-space:nowrap">⚙️ Administration</a>' : ''}</div>
@@ -1651,9 +1731,9 @@ function dessinerSup() {
     <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).filter((a) => !estIncendie(a)).length})</button></div>
   <div id="sup-contenu"></div>`;
   $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; if (SUP.onglet === 'anomalies') ANO.veh = ''; if (SUP.onglet === 'documents') DOCT.filtre = ''; dessinerSup(); });
-  $('#btn-sup-deco').onclick = () => supDeconnexion();
+  $('#btn-sup-deco').onclick = async () => { await couperCloche().catch(() => {}); supDeconnexion(); };
   $('#btn-sup-actualiser').onclick = actualiserSup;
-  $('#btn-notif').onclick = async () => { await Notification.requestPermission(); dessinerSup(); };
+  dessinerCloche(); $('#btn-notif').onclick = toucherCloche;
   majHorloge();
   if (SUP.onglet === 'archives') return dessinerArchives();
   if (SUP.onglet === 'anomalies') return dessinerAnomalies();
