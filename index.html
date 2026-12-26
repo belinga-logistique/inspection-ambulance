@@ -255,7 +255,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.8.0',
+  VERSION: '1.9.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1348,25 +1348,40 @@ function dessinerFlotte() {
 const pdfTxt = (s) => String(s ?? '').normalize('NFC').replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
   .replace(/[^\n\x20-\x7e\u00a1-\u00ff\u0152\u0153\u0178\u20ac\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u2022]/g, '').trim();
 /** Les JPEG sont insérés tels quels (sans les décoder) ; le reste (signature PNG…) est converti sur fond blanc. */
-async function pdfImage(src) {
+async function pdfImage(src, fond = '#fff') {
   if (/^data:image\/jpe?g;base64,/i.test(src)) return src;
   const img = new Image(); img.crossOrigin = 'anonymous';
   await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('Image illisible')); img.src = src; });
   const k = Math.min(1, 1280 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  const g = c.getContext('2d'); g.fillStyle = fond; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
   const d = c.toDataURL('image/jpeg', 0.85); c.width = c.height = 0; return d;
 }
 const nomPdf = (x) => ['Inspection', x.code_ambulance, x.immatriculation, String(x.date_inspection || '').slice(0, 10), String(x.heure || '').replace(':', 'h'), x.type_inspection]
   .filter(Boolean).join('_').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-') + '.pdf';
-async function creerPdf(x, a) {
+/** 1.9 : couleurs communes à tous les PDF (vert, jaune, bleu). */
+const PDFC = { VERT: [11, 93, 59], JAUNE: [252, 209, 22], BLEU: [31, 79, 150], TEXTE: [20, 38, 61], DOUX: [84, 101, 122], ROUGE: [197, 49, 26], BORD: [203, 216, 230] };
+async function nouveauPdf(orientation) {
   if (!window.jspdf) await chargerScript('jspdf-lib.js').catch(() => { throw new Error('Pas de réseau : reconnectez-vous puis réessayez'); });
-  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  return new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation });
+}
+/** Bandeau vert en haut de page, avec le logo et la bande vert-jaune-bleu. */
+async function pdfBandeau(doc, titre, sousTitre, haut, marge) {
+  const L = doc.internal.pageSize.getWidth();
+  doc.setFillColor(...PDFC.VERT); doc.rect(0, 0, L, haut, 'F');
+  [[0, 158, 96], PDFC.JAUNE, [58, 117, 196]].forEach((c, i) => { doc.setFillColor(...c); doc.rect((L / 3) * i, haut, L / 3 + 0.1, 2, 'F'); });
+  const c = haut - 9; let px = marge;
+  try { pdfBandeau.logo ||= await pdfImage('icone-192.png', '#0b5d3b'); doc.addImage(pdfBandeau.logo, 'JPEG', marge, 4.5, c, c, 'logo', 'FAST'); px += c + 5; } catch { /* logo facultatif */ }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(255, 255, 255); doc.text(pdfTxt(titre), px, haut / 2 - 0.3);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(213, 239, 225); doc.text(pdfTxt(sousTitre), px, haut / 2 + 6.2);
+}
+async function creerPdf(x, a) {
+  const doc = await nouveauPdf('portrait');
   const G = 14, L = 182, BAS = 280; let y = 0;
-  const NUIT = [15, 30, 46], DOUX = [90, 105, 120], ROUGE = [176, 32, 22], VERT = [15, 122, 79], ORANGE = [170, 90, 0];
+  const NUIT = PDFC.TEXTE, DOUX = PDFC.DOUX, ROUGE = PDFC.ROUGE, VERT = [15, 122, 79], ORANGE = [170, 90, 0];
   const style = (t, gras, coul = NUIT) => { doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(t); doc.setTextColor(...coul); };
   const place = (hh) => { if (y + hh > BAS) { doc.addPage(); y = 16; } };
-  const titre = (t, suite = 14) => { place(9 + suite); y += 3; style(11.5, true); doc.text(pdfTxt(t), G, y + 4); doc.setDrawColor(212, 43, 31); doc.setLineWidth(0.5); doc.line(G, y + 6, G + L, y + 6); y += 8; };
+  const titre = (t, suite = 14) => { place(9 + suite); y += 4; doc.setFillColor(...PDFC.BLEU); doc.roundedRect(G, y - 1, L, 8, 1.6, 1.6, 'F'); doc.setFillColor(...PDFC.JAUNE); doc.rect(G + 3, y + 0.8, 1.3, 4.4, 'F'); style(12, true, [255, 255, 255]); doc.text(pdfTxt(t), G + 6.5, y + 4.4); y += 8; };
   /** Ligne de tableau : cellules { t, l (largeur), gras, coul, droite } ; une ligne très longue continue sur la page suivante. */
   const ligne = (cel, fond) => {
     const prep = cel.map((c) => { style(9.5, c.gras); return { ...c, l2: doc.splitTextToSize(pdfTxt(c.t) || '—', c.l - 4) }; });
@@ -1385,12 +1400,10 @@ async function creerPdf(x, a) {
   const champ = (k, v, coul) => ligne([{ t: k, l: 62, coul: DOUX }, { t: v, l: L - 62, gras: true, coul }]);
   const coulEtat = { ok: VERT, bad: ROUGE, warn: ORANGE }[classeEtat(x.etat_vehicule)] || NUIT;
 
-  doc.setFillColor(...NUIT); doc.rect(0, 0, 210, 25, 'F'); doc.setFillColor(212, 43, 31); doc.rect(0, 25, 210, 1.2, 'F');
-  style(15, true, [255, 255, 255]); doc.text('Inspection et remise de l’ambulance', G, 11.5);
-  style(9.5, false, [215, 224, 234]); doc.text('FORTESCUE BELINGA · Services médicaux', G, 18.5);
-  y = 31; style(14, true);
-  const tt = doc.splitTextToSize(pdfTxt(`${x.code_ambulance || ''} ${x.immatriculation || ''} — ${x.type_inspection || ''}`), L); doc.text(tt, G, y + 4); y += tt.length * 6 + 2;
-  if (a.photo) { try { const p = await pdfImage(a.photo); doc.addImage(p, 'JPEG', G + L - 18, 5 - 1, 17, 17, undefined, 'FAST'); } catch { /* portrait facultatif */ } }
+  await pdfBandeau(doc, 'Inspection de l’ambulance', 'Contrôle et remise du véhicule · Services médicaux · Belinga', 27, G);
+  y = 35; style(16, true, PDFC.VERT);
+  const tt = doc.splitTextToSize(pdfTxt(`${x.code_ambulance || ''} ${x.immatriculation || ''} – ${x.type_inspection || ''}`), L); doc.text(tt, G, y + 4); y += tt.length * 7 + 2;
+  if (a.photo) { try { const p = await pdfImage(a.photo); doc.addImage(p, 'JPEG', G + L - 18, 5, 17, 17, undefined, 'FAST'); } catch { /* portrait facultatif */ } }
   [['Ambulancier', [nomComplet(a), fTel(a.telephone)].filter(Boolean).join(' · ')], ['Chauffeur', x.chauffeur], ['Site', x.site], ['Date et heure', `${fDate(x.date_inspection)} à ${x.heure || ''}`],
     ['Envoyée le', fDH(x.soumis_le)], ['Kilométrage', x.km == null ? '' : `${x.km} km`], ['Carburant', x.carburant]].forEach(([k, v]) => champ(k, v));
   if (x.latitude) champ('Position GPS', `${Number(x.latitude).toFixed(5)}, ${Number(x.longitude).toFixed(5)} (± ${Math.round(x.precision_m || 0)} m)`);
@@ -1440,17 +1453,114 @@ async function creerPdf(x, a) {
   doc.setProperties({ title: pdfTxt(`Inspection ${x.code_ambulance || ''} ${x.immatriculation || ''} ${fDate(x.date_inspection)}`), author: 'Inspection ambulance' });
   return new File([doc.output('blob')], nomPdf(x), { type: 'application/pdf' });
 }
+/** 1.9 : la liste des inspections (un mois ou une recherche) en PDF paysage, en couleurs. */
+async function creerPdfListe(liste, periode, sousTitre, nomFichier) {
+  const doc = await nouveauPdf('landscape');
+  const G = 11, L = 275, BAS = 197, { VERT, JAUNE, BLEU, TEXTE, DOUX, ROUGE, BORD } = PDFC; let y = 0;
+  const style = (t, gras, coul = TEXTE) => { doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(t); doc.setTextColor(...coul); };
+  const TONS = { ok: [[211, 239, 223], VERT], non: [ROUGE, [255, 255, 255]], bleu: [[225, 235, 249], BLEU], jaune: [[255, 240, 176], [94, 71, 0]], orange: [[255, 227, 184], [122, 67, 0]], gris: [[227, 232, 238], [70, 86, 106]] };
+  const pastille = (t, ton, px, py, centre) => { style(8.5, true, TONS[ton][1]); const w = doc.getTextWidth(t) + 4.4, x0 = centre ? px - w / 2 : px; doc.setFillColor(...TONS[ton][0]); doc.roundedRect(x0, py - 2.7, w, 5.4, 2.7, 2.7, 'F'); doc.text(t, x0 + 2.2, py + 1.1); };
+  const bandeau = async (st) => {
+    await pdfBandeau(doc, 'Inspections des ambulances', st, 26, G);
+    const m = periode.match(/^(\S+) (\d{4})$/);
+    if (m) { style(13, true, [255, 255, 255]); doc.text(pdfTxt(m[1]), G + L, 10.5, { align: 'right' }); style(21, true, JAUNE); doc.text(m[2], G + L, 19.5, { align: 'right' }); }
+    else { style(13, true, JAUNE); doc.text(pdfTxt(periode), G + L, 15, { align: 'right' }); }
+    y = 33;
+  };
+  const km = (k) => (k == null ? '–' : String(k).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+  const jourCourt = (d) => { const s = new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).replace('.', ''); return s[0].toUpperCase() + s.slice(1); };
+  const h2h = (hh) => String(hh || '').replace(':', ' h ');
+  const avecNon = liste.filter((x) => x.nb_non || (x.etat_vehicule && x.etat_vehicule !== 'Opérationnel') || (x.defauts || []).length);
+
+  await bandeau(sousTitre);
+  const nb = (f) => liste.filter(f).length, uniq = (c) => new Set(liste.map((x) => x[c])).size, pl = (n, m) => m.replace(/\(s\)/g, n > 1 ? 's' : '');
+  const chiffres = [[[220, 243, 230], VERT, liste.length, pl(liste.length, 'inspection(s)\nréalisée(s)')], [TONS.bleu[0], BLEU, uniq('ambulancier_id'), pl(uniq('ambulancier_id'), 'ambulancier(s)')], [TONS.bleu[0], BLEU, uniq('immatriculation'), pl(uniq('immatriculation'), 'ambulance(s)\ninspectée(s)')],
+    [[255, 243, 194], [94, 71, 0], `${nb((x) => x.type_inspection === 'Début de rotation')} / ${nb((x) => x.type_inspection === 'Fin de rotation')}`, 'début / fin\nde rotation'], [[220, 243, 230], VERT, nb((x) => !x.nb_non), 'sans point\nNON'], [[253, 225, 220], [163, 36, 15], nb((x) => x.nb_non), 'avec point\nNON']];
+  const lc = (L - 5 * 3.5) / 6;
+  chiffres.forEach(([fond, coul, v, lib], i) => {
+    const px = G + i * (lc + 3.5); doc.setFillColor(...fond); doc.roundedRect(px, y, lc, 12.5, 2.5, 2.5, 'F');
+    style(19, true, coul); doc.text(String(v), px + 3.2, y + 8.7); const w = doc.getTextWidth(String(v));
+    style(9, true, coul); const li = lib.split('\n'); doc.text(li, px + 5.4 + w, y + (li.length > 1 ? 5.4 : 7.4), { lineHeightFactor: 1.2 });
+  });
+  y += 17;
+
+  /** Tableau : en-tête bleu répété à chaque page, une ligne n'est jamais coupée. */
+  const tableau = async (cols, lignes, suite) => {
+    const entete = () => { doc.setFillColor(...BLEU); doc.roundedRect(G, y, L, 9, 2, 2, 'F'); doc.rect(G, y + 4, L, 5, 'F'); style(9.5, true, [255, 255, 255]); let px = G;
+      cols.forEach((c) => { doc.text(c.t, c.a === 'right' ? px + c.l - 2 : c.a === 'center' ? px + c.l / 2 : px + 2, y + 5.8, { align: c.a || 'left' }); px += c.l; }); y += 9; };
+    entete();
+    for (const [k, li] of lignes.entries()) {
+      const cel = li.map((c, i) => { if (c.p) return c; style(c.taille || 9.5, c.gras); return { ...c, l2: doc.splitTextToSize(pdfTxt(c.t) || '–', cols[i].l - 3.4) }; });
+      const hh = Math.max(9, ...cel.map((c) => (c.p ? 6.4 + (c.s ? 3.6 : 0) : c.l2.length * 3.9 + (c.s ? 3.8 : 0)) + 3));
+      if (y + hh > BAS) { doc.addPage(); await bandeau(suite); entete(); }
+      if (k % 2 === 0) { doc.setFillColor(243, 247, 251); doc.rect(G, y, L, hh, 'F'); }
+      let px = G;
+      cel.forEach((c, i) => {
+        const l = cols[i].l, al = cols[i].a, ax = al === 'right' ? px + l - 2 : al === 'center' ? px + l / 2 : px + 2;
+        if (c.p) { pastille(c.p, c.ton, al === 'center' ? ax : px + 1.4, y + hh / 2 - (c.s ? 1.9 : 0), al === 'center'); if (c.s) { style(8, true, ROUGE); doc.text(pdfTxt(c.s), px + 2, y + hh / 2 + 4.2); } }
+        else { const th = c.l2.length * 3.9 + (c.s ? 3.8 : 0); let ty = y + (hh - th) / 2 + 3; style(c.taille || 9.5, c.gras, c.coul); c.l2.forEach((s) => { doc.text(s, ax, ty, { align: al || 'left' }); ty += 3.9; }); if (c.s) { style(8, false, DOUX); doc.text(pdfTxt(c.s), ax, ty, { align: al || 'left' }); } }
+        px += l;
+      });
+      y += hh; doc.setDrawColor(...BORD); doc.setLineWidth(0.2); doc.line(G, y, G + L, y);
+      if (k % 25 === 24) await new Promise((ok) => setTimeout(ok, 0));
+    }
+  };
+  await tableau([{ t: 'Date et heure', l: 30 }, { t: 'Ambulancier', l: 48 }, { t: 'Rotation', l: 17 }, { t: 'Ambulance', l: 23 }, { t: 'Site', l: 25 }, { t: 'Km', l: 16, a: 'right' }, { t: 'Carburant', l: 19, a: 'center' }, { t: 'Repr. médical', l: 30 }, { t: 'Contrôle', l: 22 }, { t: 'Signée', l: 14, a: 'center' }, { t: 'Photos', l: 13, a: 'center' }, { t: 'Suivi', l: 18 }],
+    liste.map((x) => { const a = ambulancier(x.ambulancier_id); return [
+      { t: jourCourt(x.date_inspection), gras: true, taille: 9, s: h2h(x.heure) }, { t: auteurInspection(x), gras: true, s: fTel(a.telephone) || '' },
+      x.type_inspection === 'Début de rotation' ? { p: 'Début', ton: 'bleu' } : x.type_inspection === 'Fin de rotation' ? { p: 'Fin', ton: 'jaune' } : { p: 'Autre', ton: 'gris' },
+      { t: x.code_ambulance || x.immatriculation, gras: true, coul: BLEU, s: x.code_ambulance ? x.immatriculation : '' }, { t: x.site }, { t: km(x.km) }, { t: x.carburant }, { t: x.nom_representant },
+      { ...(x.nb_non ? { p: `${x.nb_non} NON`, ton: 'non' } : { p: 'Conforme', ton: 'ok' }), s: x.etat_vehicule === 'Opérationnel' || !x.etat_vehicule ? '' : x.etat_vehicule === 'Hors service' ? 'Hors service' : 'Restrictions' },
+      x.signe ? { p: 'Oui', ton: 'ok' } : { p: 'Non', ton: 'gris' }, { t: String(x.nb_photos || 0) }, x.suivi === 'traite' ? { p: 'Traitée', ton: 'ok' } : x.suivi === 'vu' ? { p: 'Vue', ton: 'orange' } : { p: 'À voir', ton: 'gris' }]; }), sousTitre);
+
+  const st2 = 'Points à surveiller et état des ambulances';
+  doc.addPage(); await bandeau(st2);
+  const titre = async (t, suite) => { if (y + 12 + suite > BAS) { doc.addPage(); await bandeau(st2); } doc.setFillColor(...JAUNE); doc.rect(G, y, 2, 7.5, 'F'); style(15, true, VERT); doc.text(pdfTxt(t), G + 5, y + 5.7); y += 11; };
+  await titre('Points à surveiller', 24);
+  if (!avecNon.length) { doc.setFillColor(...TONS.ok[0]); doc.roundedRect(G, y, L, 12, 2.5, 2.5, 'F'); style(11, true, VERT); doc.text('Aucun point « NON » ni défaut signalé sur cette période.', G + 5, y + 7.4); y += 16; }
+  for (const x of avecNon) {
+    const blocs = []; const parSection = new Map();
+    (x.points_non || []).forEach((p) => { if (!parSection.has(p.section)) parSection.set(p.section, { els: [], com: p.commentaire }); parSection.get(p.section).els.push(p.element); });
+    parSection.forEach((s) => { blocs.push([s.els.join(' · '), true]); if (s.com) blocs.push([s.com, false]); });
+    if (x.nb_non && !parSection.size) blocs.push([`${x.nb_non} point(s) NON : voir la fiche`, true]);
+    if (x.etat_vehicule && x.etat_vehicule !== 'Opérationnel') blocs.push(['État déclaré : ' + x.etat_vehicule, true]);
+    (x.defauts || []).filter((d) => d.defaut).forEach((d) => blocs.push([`Défaut : ${d.defaut}${d.action ? ' – ' + d.action : ''}`, false]));
+    let lignes = blocs.flatMap(([s, g]) => { style(g ? 11 : 10, g); return doc.splitTextToSize(pdfTxt(s), L - 54).map((s2) => [s2, g]); });
+    if (lignes.length > 26) lignes = [...lignes.slice(0, 26), ['… suite dans la fiche de l’inspection', false]];
+    const hh = Math.max(18, lignes.length * 4.7 + 10.5);
+    if (y + hh > BAS) { doc.addPage(); await bandeau(st2); }
+    doc.setFillColor(255, 248, 246); doc.setDrawColor(240, 185, 174); doc.setLineWidth(0.3); doc.roundedRect(G, y, L, hh, 2.5, 2.5, 'FD');
+    doc.setFillColor(...ROUGE); doc.roundedRect(G, y, 40, hh, 2.5, 2.5, 'F'); doc.rect(G + 36, y, 4, hh, 'F');
+    style(15, true, [255, 255, 255]); doc.text(pdfTxt(x.code_ambulance || x.immatriculation), G + 20, y + hh / 2 + (x.code_ambulance ? -0.3 : 1.8), { align: 'center' });
+    if (x.code_ambulance) { style(9.5, false, [255, 255, 255]); doc.text(pdfTxt(x.immatriculation), G + 20, y + hh / 2 + 5, { align: 'center' }); }
+    let ty = y + 6.2; lignes.forEach(([s, g]) => { style(g ? 11 : 10, g, g ? [163, 36, 15] : TEXTE); doc.text(s, G + 45, ty); ty += 4.7; });
+    style(8.5, false, DOUX); doc.text(pdfTxt(`${fDate(x.date_inspection)} à ${h2h(x.heure)} · ${x.type_inspection || ''} · ${x.site || ''} · signalé par ${auteurInspection(x)}`), G + 45, y + hh - 3);
+    y += hh + 3.5;
+  }
+  const parAmb = new Map(); liste.forEach((x) => { if (!parAmb.has(x.immatriculation)) parAmb.set(x.immatriculation, []); parAmb.get(x.immatriculation).push(x); });
+  y += 3; await titre('État des ambulances à la dernière inspection', 22);
+  await tableau([{ t: 'Ambulance', l: 32 }, { t: 'Immatriculation', l: 38 }, { t: 'Inspections', l: 28, a: 'center' }, { t: 'Dernière', l: 34 }, { t: 'Site', l: 37 }, { t: 'Km', l: 25, a: 'right' }, { t: 'Carburant', l: 28, a: 'center' }, { t: 'État déclaré', l: 53 }],
+    [...parAmb.values()].sort((a, b) => String(a[0].code_ambulance || '').localeCompare(String(b[0].code_ambulance || ''), 'fr', { numeric: true })).map((xs) => { const x = xs[0]; const e = classeEtat(x.etat_vehicule); return [
+      { t: x.code_ambulance || '–', gras: true, coul: BLEU }, { t: x.immatriculation }, { t: String(xs.length) }, { t: fDate(x.date_inspection) }, { t: x.site }, { t: km(x.km) }, { t: x.carburant }, { p: pdfTxt(x.etat_vehicule || 'Non précisé'), ton: e === 'ok' ? 'ok' : e === 'bad' ? 'non' : e === 'warn' ? 'orange' : 'gris' }]; }), st2);
+
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...BORD); doc.setLineWidth(0.3); doc.line(G, 201, G + L, 201); style(8.5, false, DOUX); doc.text(pdfTxt(`Inspection ambulance · Belinga · Document créé le ${fDH(new Date().toISOString())}`), G, 205.5); doc.text(`Page ${i} / ${n}`, G + L, 205.5, { align: 'right' }); }
+  doc.setProperties({ title: pdfTxt(`Inspections des ambulances - ${periode}`), author: 'Inspection ambulance' });
+  return new File([doc.output('blob')], nomFichier, { type: 'application/pdf' });
+}
 function telechargerFichier(f) {
   const lien = document.createElement('a'); lien.href = URL.createObjectURL(f); lien.download = f.name;
   document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
 }
-function brancherPdf(m, x, a) {
-  let fichier = null, encours = false; const bt = $('#btn-pdf', m), bp = $('#btn-partager', m);
+const brancherPdf = (m, x, a) => boutonsPdf($('#btn-pdf', m), $('#btn-partager', m), () => creerPdf(x, a));
+/** Boutons « PDF » et « Partager » : le fichier est fabriqué une seule fois. */
+function boutonsPdf(bt, bp, fabriquer) {
+  let fichier = null, encours = false;
   let peut = false; try { peut = !!navigator.canShare?.({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }); } catch { /* partage indisponible */ }
   bp.hidden = !peut;
   const lancer = async (b, action) => {
     if (encours) return; encours = true; const lib = b.textContent; bt.disabled = bp.disabled = true; b.textContent = '⏳ Préparation du PDF…';
-    try { await new Promise((ok) => setTimeout(ok, 30)); fichier ||= await creerPdf(x, a); await action(fichier); }
+    try { await new Promise((ok) => setTimeout(ok, 30)); fichier ||= await fabriquer(); await action(fichier); }
     catch (e) { if (e.name === 'NotAllowedError') toast('PDF prêt : touchez encore « Partager ».', 'ok'); else if (e.name !== 'AbortError') toast('PDF impossible : ' + e.message, 'bad', 7000); }
     finally { encours = false; bt.disabled = bp.disabled = false; b.textContent = lib; }
   };
@@ -1540,7 +1650,7 @@ function remplirChoixArchives() {
   $('#arch-veh').innerHTML = options(uniques('immatriculation', (x) => `${x.code_ambulance || ''} ${x.immatriculation}`.trim()), ARCH.vehicule, 'Toutes les ambulances');
 }
 function dessinerArchives() {
-  $('#sup-contenu').innerHTML = `<div class="carte"><div class="ligne"><h2 class="grand" style="margin:0">Toutes les inspections</h2><button class="btn petit" id="arch-csv">⬇ Excel (CSV)</button></div>
+  $('#sup-contenu').innerHTML = `<div class="carte"><div class="ligne"><h2 class="grand" style="margin:0">Toutes les inspections</h2></div>
     <p class="doux petit" style="margin:6px 0 10px">Un dossier par mois. Touchez un mois pour voir ses inspections, puis une inspection pour l’ouvrir ou l’enregistrer en PDF.</p>
     <div class="filtres">
       <input type="search" id="arch-q" placeholder="Rechercher un nom, un véhicule, un site" aria-label="Rechercher" value="${h(ARCH.q)}" style="flex:1 1 100%">
@@ -1552,7 +1662,6 @@ function dessinerArchives() {
   const lier = (id, cle, evt) => { $(id)[evt] = (e) => { ARCH[cle] = e.target.value; dessinerListeArchives(); }; };
   lier('#arch-q', 'q', 'oninput'); lier('#arch-amb', 'amb', 'onchange'); lier('#arch-veh', 'vehicule', 'onchange'); lier('#arch-du', 'du', 'onchange'); lier('#arch-au', 'au', 'onchange');
   $('#arch-effacer').onclick = () => { Object.assign(ARCH, { q: '', amb: '', vehicule: '', du: '', au: '' }); dessinerArchives(); };
-  $('#arch-csv').onclick = () => { const l = archivesFiltrees(); if (!l.length) return toast('Aucune inspection à exporter.', 'bad'); exporterCsv(l, '-toutes'); };
   remplirChoixArchives();
   if (SUP.archives) dessinerListeArchives();
   chargerArchives();
@@ -1572,8 +1681,7 @@ function dessinerListeArchives() {
       <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'}</div></li>`;
   const contenuMois = (liste) => {
     const parJour = new Map(); liste.forEach((x) => { if (!parJour.has(x.date_inspection)) parJour.set(x.date_inspection, []); parJour.get(x.date_inspection).push(x); });
-    return '<ul class="fil">' + [...parJour].map(([d, xs]) => `<li class="arch-jour">${h(enLettres(d, { weekday: 'long', day: 'numeric', month: 'long' }))}<span>${xs.length} inspection${s(xs.length)}</span></li>${xs.map(ligne).join('')}`).join('') + '</ul>'
-      + '<button class="btn petit bloc" data-csv-mois style="margin-top:10px">⬇ Excel de ce mois</button>';
+    return '<div class="ligne" style="margin-top:12px"><button class="btn prim grand" data-pdf-mois>📄 PDF de ce mois</button><button class="btn grand" data-part-mois hidden>📤 Partager</button></div><ul class="fil">' + [...parJour].map(([d, xs]) => `<li class="arch-jour">${h(enLettres(d, { weekday: 'long', day: 'numeric', month: 'long' }))}<span>${xs.length} inspection${s(xs.length)}</span></li>${xs.map(ligne).join('')}`).join('') + '</ul>';
   };
   z.innerHTML = `<p style="margin:0 0 8px"><b>${l.length}</b> inspection${s(l.length)}${l.length !== SUP.archives.length ? ` sur ${SUP.archives.length}` : ''}</p>`
     + ([...mois].map(([m, xs]) => `<details class="arch-mois" data-mois="${h(m)}" ${filtre || ARCH.ouverts.has(m) ? 'open' : ''}><summary><b>📁 ${h(enLettres(m + '-01', { month: 'long', year: 'numeric' }))}</b><span>${xs.length} inspection${s(xs.length)}</span></summary><div></div></details>`).join('')
@@ -1584,11 +1692,15 @@ function dessinerListeArchives() {
       if (!d.open || corps.childElementCount) return;   // les fiches d'un mois ne sont affichées qu'à son ouverture
       corps.innerHTML = contenuMois(mois.get(m));
       $$('[data-ouvrir]', corps).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter') ouvrirDetail(li.dataset.ouvrir); }; });
-      $('[data-csv-mois]', corps).onclick = () => exporterCsv(mois.get(m), '', `inspections-ambulance-${m}.csv`);
+      boutonsPdf($('[data-pdf-mois]', corps), $('[data-part-mois]', corps), () => creerPdfListe(mois.get(m), enLettres(m + '-01', { month: 'long', year: 'numeric' }), filtre ? 'Inspections correspondant à la recherche' : 'Inspections réalisées par les ambulanciers', `Inspections-ambulances-${m}${filtre ? '-recherche' : ''}.pdf`));
     };
     remplir();
     $('summary', d).addEventListener('click', () => setTimeout(() => { remplir(); if (!filtre) ARCH.ouverts[d.open ? 'add' : 'delete'](m); }));
   });
+  if (mois.size > 1) {   // plusieurs mois affichés : un seul PDF pour l'ensemble
+    z.insertAdjacentHTML('beforeend', `<div class="ligne" style="margin-top:14px"><button class="btn grand" id="arch-pdf">📄 PDF de ${filtre ? 'cette recherche' : 'tous les mois'}</button><button class="btn grand" id="arch-part" hidden>📤 Partager</button></div>`);
+    boutonsPdf($('#arch-pdf'), $('#arch-part'), () => creerPdfListe(l, `${fDate(l[l.length - 1].date_inspection)} au ${fDate(l[0].date_inspection)}`, filtre ? 'Inspections correspondant à la recherche' : 'Inspections réalisées par les ambulanciers', `Inspections-ambulances-${l[l.length - 1].date_inspection}-au-${l[0].date_inspection}.pdf`));
+  }
 }
 
 function dessinerAmbulanciers() {
