@@ -105,6 +105,11 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .choix-site .opt input{width:22px;height:22px;flex:none;margin:0}
 .choix-site .opt:has(input:checked){border-color:var(--prim);background:var(--prim-c)}
 /* ----- gestion des ambulances (supervision) ----- */
+.g-grp{margin-top:18px;border:2px solid var(--bord);border-radius:20px;overflow:hidden}.g-grp h3{margin:0;padding:12px 16px;font-size:18px;display:flex;justify-content:space-between;gap:10px;background:var(--gris-c)}
+.g-grp.ok h3{background:var(--ok);color:#fff}.g-grp.bad h3{background:var(--rouge-f);color:#fff}.g-grp.feu h3{background:var(--warn);color:#fff}.g-grp .vh-ligne{padding:14px 16px}.g-grp h3+.vh-ligne{border-top:0}
+@media(max-width:700px){.vh-ligne{flex-wrap:wrap}.vh-ligne>.grand{flex:1 1 100%!important}.vh-ligne .actions{justify-content:flex-start!important}}
+.tag-v{display:inline-block;margin:3px 0 0 6px;border-radius:99px;padding:2px 9px;font-size:12.5px;font-weight:700;background:var(--gris);color:#fff}.tag-v.feu{background:var(--warn)}td .tag-v{margin-left:0}
+.vh.indispo{background:var(--gris-c)!important;border-color:var(--gris)!important;color:var(--texte)!important}
 .vh-ligne{display:flex;gap:12px;align-items:center;border-top:1px solid var(--bord);padding:12px 0}
 .vh-ligne:first-child{border-top:0}
 .vh-ligne>.grand{flex:1;min-width:0}
@@ -419,7 +424,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.10.0',
+  VERSION: '2.11.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -476,6 +481,9 @@ function ilya(iso) {
 }
 const fTel = (t) => String(t || '').replace(/^(\d{3})(\d{2})(\d{2})(\d{2})$/, '$1 $2 $3 $4');
 const classeEtat = (e) => (e === 'Opérationnel' ? 'ok' : e === 'Hors service' ? 'bad' : e ? 'warn' : 'gris');
+/* 2.11 : ambulance indisponible (maintenance, immobilisée, hors service) et véhicule d'intervention incendie */
+const estIndispo = (a) => ['maintenance', 'immobilisee', 'hors_service'].includes(a?.statut);
+const estIncendie = (a) => a?.categorie === 'incendie';
 const nomComplet = (p) => [p?.prenom, p?.nom].filter(Boolean).join(' ');
 
 function toast(msg, type = '', ms = 4000) {
@@ -1042,11 +1050,12 @@ function contenuEtape(i) {
       <option value="__autre" ${B.site === '__autre' ? 'selected' : ''}>Autre site…</option></select></label>
     ${B.site === '__autre' ? `<label class="champ"><span>Nom du site <em>*</em></span><input type="text" data-champ="site_autre" id="c-site-autre" value="${h(B.site_autre)}"></label>` : ''}
     <label class="champ"><span>Ambulance <em>*</em></span><select data-champ="ambulance_id" id="c-ambulance">
-      <option value="">— Choisir —</option>${ambs.map((a) => `<option value="${h(a.id)}" ${B.ambulance_id === a.id ? 'selected' : ''}>${h(a.code || '')} — ${h(a.immatriculation || '')}${a.modele ? ' (' + h(a.modele) + ')' : ''}</option>`).join('')}
+      <option value="">— Choisir —</option>${((op) => { const di = ambs.filter((a) => !estIndispo(a)), ko = ambs.filter(estIndispo); return ko.length ? `<optgroup label="Ambulances disponibles">${di.map(op).join('')}</optgroup><optgroup label="Indisponibles (maintenance)">${ko.map(op).join('')}</optgroup>` : di.map(op).join(''); })((a) => `<option value="${h(a.id)}" ${B.ambulance_id === a.id ? 'selected' : ''}>${h(a.code || '')} — ${h(a.immatriculation || '')}${a.modele ? ' (' + h(a.modele) + ')' : ''}</option>`)}
       <option value="__autre" ${B.ambulance_id === '__autre' ? 'selected' : ''}>Autre véhicule (saisir l’immatriculation)…</option></select>
       ${!ambs.length ? '<span class="aide">Liste des ambulances pas encore chargée (réseau) : choisissez « Autre véhicule ».</span>' : ''}</label>
     ${B.ambulance_id === '__autre' ? `<label class="champ"><span>Immatriculation <em>*</em></span><input type="text" data-champ="immat_autre" id="c-immat" value="${h(B.immat_autre)}" placeholder="AB-123-CD" style="text-transform:uppercase"></label>` : ''}
     ${immatDe(B) && B.ambulance_id !== '__autre' ? `<p class="doux" style="margin-top:-6px">Immatriculation : <b>${h(immatDe(B))}</b></p>` : ''}
+    ${estIndispo(ambulanceChoisie(B)) ? '<div class="note bad">⛔ Cette ambulance est déclarée <b>indisponible</b> (maintenance). Vérifiez que c’est bien la bonne avant de continuer.</div>' : ''}
     ${resumeDerniere(B)}<div data-connues>${htmlConnues(B)}</div>
     <label class="champ"><span>Chauffeur <em>*</em></span><input type="text" data-champ="chauffeur" id="c-chauffeur" value="${h(B.chauffeur)}"></label>
     <div class="grille2">
@@ -1639,7 +1648,7 @@ function dessinerSup() {
     <button data-onglet="anomalies" class="${SUP.onglet === 'anomalies' ? 'actif' : ''}">⚠️ Anomalies</button>
     <button data-onglet="documents" class="${SUP.onglet === 'documents' ? 'actif' : ''}">📄 Documents</button>
     <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
-    <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
+    <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).filter((a) => !estIncendie(a)).length})</button></div>
   <div id="sup-contenu"></div>`;
   $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; if (SUP.onglet === 'anomalies') ANO.veh = ''; if (SUP.onglet === 'documents') DOCT.filtre = ''; dessinerSup(); });
   $('#btn-sup-deco').onclick = () => supDeconnexion();
@@ -1728,19 +1737,20 @@ function dessinerFil() {
 function dessinerFlotte() {
   const z = $('#flotte'); if (!z) return;
   const immats = new Map();
-  (SUP.ref?.ambulances || []).forEach((a) => immats.set(String(a.immatriculation || '').toUpperCase(), a));
+  (SUP.ref?.ambulances || []).filter((a) => !estIncendie(a)).sort((a, b) => estIndispo(a) - estIndispo(b)).forEach((a) => immats.set(String(a.immatriculation || '').toUpperCase(), a));
   Object.keys(SUP.flotte).forEach((i) => { if (!immats.has(i)) immats.set(i, { immatriculation: i }); });
   const enCours = enCoursActives();
   const liste = [...immats.entries()];
-  const faites = liste.filter(([immat]) => SUP.flotte[immat]).length, jamais = liste.length - faites;
+  const actives = liste.filter(([, a]) => !estIndispo(a)), indispo = liste.length - actives.length;
+  const faites = actives.filter(([immat]) => SUP.flotte[immat]).length, jamais = actives.length - faites;
   const leg = $('#legende-flotte');
   if (leg) leg.innerHTML = liste.length ? `<span><i style="background:#16a34a"></i><b>${faites}</b> déjà inspectée${faites > 1 ? 's' : ''}</span>
-    <span><i style="background:#dc2626"></i><b>${jamais}</b> jamais inspectée${jamais > 1 ? 's' : ''}</span>` : '';
+    <span><i style="background:#dc2626"></i><b>${jamais}</b> jamais inspectée${jamais > 1 ? 's' : ''}</span>${indispo ? `<span><i style="background:#5b6b80"></i><b>${indispo}</b> indisponible${indispo > 1 ? 's' : ''}</span>` : ''}` : '';
   z.innerHTML = liste.map(([immat, a]) => {
     const d = SUP.flotte[immat]; const c = enCours.find((x) => x.immatriculation === immat);
     const fait = !!d;
-    return `<button class="vh ${fait ? 'fait' : 'afaire'}" ${d ? `data-ouvrir="${h(d.id)}"` : ''}><b>${h(a.code || immat)}</b><span class="petit">${h(immat)}</span>
-      <span class="statut-jour">${fait ? '✅ Déjà inspectée' : '🔴 Jamais inspectée'}</span>
+    return `<button class="vh ${estIndispo(a) ? 'indispo' : fait ? 'fait' : 'afaire'}" ${d ? `data-ouvrir="${h(d.id)}"` : ''}><b>${h(a.code || immat)}</b><span class="petit">${h(immat)}</span>
+      <span class="statut-jour">${estIndispo(a) ? '⛔ Indisponible' : fait ? '✅ Déjà inspectée' : '🔴 Jamais inspectée'}</span>
       <div class="petit">${d ? `<span class="etiq e-${classeEtat(d.etat_vehicule)}">${h(d.etat_vehicule)}</span><br>Dernière : ${fDate(d.date_inspection)} ${h(d.heure)} · ${h(d.type_inspection)}<br>${d.nb_non ? d.nb_non + ' NON' : 'Conforme'} · ${h(d.ambulancier)}` : 'Aucune inspection reçue'}</div>
       ${c ? '<div class="petit" style="margin-top:4px;color:var(--prim);font-weight:700">● Inspection en cours</div>' : ''}</button>`;
   }).join('') || '<p class="doux">Aucune ambulance.</p>';
@@ -2208,7 +2218,7 @@ function anomaliesDe(x) {
 /** Un carnet par plaque (« MR 600 AA » et « MR-600-AA » = la même ambulance). */
 function carnetsAnomalies() {
   const m = new Map();
-  (SUP.ref?.ambulances || []).forEach((q) => { const c = cleVeh(q.immatriculation); if (c) m.set(c, { veh: c, code: q.code || '', immat: q.immatriculation, anos: [], inspections: 0 }); });
+  (SUP.ref?.ambulances || []).filter((q) => !estIncendie(q)).forEach((q) => { const c = cleVeh(q.immatriculation); if (c) m.set(c, { veh: c, code: q.code || '', immat: q.immatriculation, anos: [], inspections: 0 }); });
   (SUP.archives || []).forEach((x) => { const c = cleVeh(x.immatriculation); if (!c) return; if (!m.has(c)) m.set(c, { veh: c, code: x.code_ambulance || '', immat: x.immatriculation, anos: [], inspections: 0 }); const k = m.get(c); k.inspections++; k.anos.push(...anomaliesDe(x)); });
   m.forEach((k) => {
     const fois = {}; k.anos.forEach((a) => { fois[a.cle] = (fois[a.cle] || 0) + 1; });
@@ -2309,6 +2319,7 @@ const DOCT = { filtre: '' };
 const DOC_GROUPES = [['expire', 'Documents périmés ou signalés NON', 'Périmés / NON', 'bad'], ['bientot', 'Valides, mais expirent bientôt (30 jours ou moins)', 'Expirent bientôt', 'warn'], ['ajour', 'Documents valides', 'À jour', 'ok'], ['vide', 'Documents manquants', 'Manquants', '']];
 /* 2.9 : deux grandes parties, les périmés d'un côté et les valides de l'autre */
 const DOC_PARTIES = [['Documents périmés', '⛔', 'bad', ['expire'], 'À renouveler en priorité.'], ['Documents valides', '✅', 'ok', ['bientot', 'ajour'], 'Les plus proches de leur fin sont en premier.'], ['Documents manquants', '📂', 'gris', ['vide'], 'Aucun papier ni aucune date enregistrés pour ces ambulances.']];
+const etiqVeh = (a) => `${estIncendie(a) ? '<span class="tag-v feu">Véhicule incendie</span>' : ''}${estIndispo(a) ? '<span class="tag-v">Indisponible</span>' : ''}`;
 const DOC_ICONES = { Assurance: '🛡️', 'Visite technique': '🔧', 'Carte grise': '🪪', "Carte d'extincteur": '🧯' };
 const joursAvant = (d) => Math.round((new Date(d + 'T12:00:00Z') - new Date(aujourdhui() + 'T12:00:00Z')) / 864e5);
 function etatDocuments() {
@@ -2347,7 +2358,7 @@ function dessinerDocuments() {
 function contenuDocuments() {
   const z = $('#docs'); if (!z) return; const l = etatDocuments(), nb = (g) => l.filter((o) => o.g === g).length;
   const ton = (g) => DOC_GROUPES.find((q) => q[0] === g)[3];
-  const fiche = (o) => `<li class="doc-f ${ton(o.g)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">${DOC_ICONES[o.nom]}</span><div class="grand"><b class="doc-n">${h(o.nom)}</b><span class="doc-a"><b>${h(o.a.code)}</b> · <span>${h(o.a.immatriculation)}</span></span></div></div>
+  const fiche = (o) => `<li class="doc-f ${ton(o.g)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">${DOC_ICONES[o.nom]}</span><div class="grand"><b class="doc-n">${h(o.nom)}</b><span class="doc-a"><b>${h(o.a.code)}</b> · <span>${h(o.a.immatriculation)}</span>${etiqVeh(o.a)}</span></div></div>
       <div class="doc-d">${o.fin ? `<span>${o.g === 'expire' && o.n < 0 ? 'Périmé le' : 'Valable jusqu’au'} <b>${fDate(o.fin)}</b></span>` : ''}<span class="doc-b ${ton(o.g)}">${h(o.delai)}</span></div>
       <p class="petit doux">${o.debut ? `Depuis le ${fDate(o.debut)} · ` : ''}${h(o.source)}</p>
       ${o.photo || o.insp ? `<div class="ligne">${o.photo ? `<button type="button" class="btn petit" data-photo="${h(o.photo.id)}" data-titre="${h(o.nom + ' · ' + o.a.code)}">📷 Voir le document</button>` : ''}${o.insp ? `<button type="button" class="btn petit" data-voir="${h(o.insp.id)}">Voir l’inspection</button>` : ''}</div>` : ''}</li>`;
@@ -2355,7 +2366,7 @@ function contenuDocuments() {
   const estVu = (g) => vus.some((q) => q[0] === g);
   const partie = ([titre, ico, coul, gs, aide]) => { const n = gs.reduce((t, g) => t + nb(g), 0), v = gs.filter(estVu); if (!v.length) return '';
     const corps = gs[0] === 'vide'
-      ? (n ? `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Documents à renseigner</th></tr></thead><tbody>${manquants(l).map((q) => `<tr><td><b>${h(q.a.code)}</b><br><span class="petit doux">${h(q.a.immatriculation)}</span></td><td>${q.noms.map(h).join('<br>')}</td></tr>`).join('')}</tbody></table>` : '<p class="doux">Tout est renseigné.</p>')
+      ? (n ? `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Documents à renseigner</th></tr></thead><tbody>${manquants(l).map((q) => `<tr><td><b>${h(q.a.code)}</b><br><span class="petit doux">${h(q.a.immatriculation)}</span>${etiqVeh(q.a)}</td><td>${q.noms.map(h).join('<br>')}</td></tr>`).join('')}</tbody></table>` : '<p class="doux">Tout est renseigné.</p>')
       : v.map((g) => `${gs.length > 1 && nb(g) ? `<h3 class="doc-s">${g === 'bientot' ? '⏳ Expirent bientôt (30 jours ou moins)' : 'À jour'} · ${nb(g)}</h3>` : ''}${nb(g) ? `<ul class="docs-l">${l.filter((o) => o.g === g).map(fiche).join('')}</ul>` : g === 'expire' ? '<p class="doux">Aucun document périmé. Bravo !</p>' : n && v.length > 1 ? '' : '<p class="doux">Aucun document dans cette liste.</p>'}`).join('');
     return `<section class="doc-p ${coul}" data-partie="${gs[0]}"><div class="doc-t"><span aria-hidden="true">${ico}</span><div class="grand"><h2>${titre}</h2><p>${aide}</p></div><b class="doc-nb">${v.length < gs.length ? v.reduce((t, g) => t + nb(g), 0) : n}</b></div><div class="doc-c">${corps}</div></section>`; };
   z.innerHTML = `<div class="kpis docs-kpis">${DOC_GROUPES.map(([g, , court, t2]) => `<button type="button" class="kpi ${t2}${DOCT.filtre && DOCT.filtre !== g ? ' eteint' : ''}" data-g="${g}" aria-pressed="${DOCT.filtre === g}"><b>${nb(g)}</b><span>${court}</span></button>`).join('')}</div>
@@ -2377,7 +2388,7 @@ function htmlVidanges() {
   const l = A.filter((a) => a.vidange_km).map((a) => ({ a, reste: a.km ? a.vidange_km - a.km : null })).sort((x, y) => (x.reste ?? 1e9) - (y.reste ?? 1e9)), sans = A.filter((a) => !a.vidange_km);
   const ton = (n) => (n === null ? '' : n <= 0 ? 'bad' : n <= 500 ? 'warn' : 'ok');
   return `<section class="doc-p vid" data-partie="vidanges"><div class="doc-t"><span aria-hidden="true">🛢️</span><div class="grand"><h2>Prochaines vidanges</h2><p>La plus proche est en premier.</p></div><b class="doc-nb">${l.length}</b></div><div class="doc-c">
-    ${l.length ? `<ul class="docs-l">${l.map(({ a, reste }) => `<li class="doc-f ${ton(reste)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">🛢️</span><div class="grand"><b class="doc-n">${h(a.code)}</b><span class="doc-a"><span>${h(a.immatriculation)}</span></span></div></div>
+    ${l.length ? `<ul class="docs-l">${l.map(({ a, reste }) => `<li class="doc-f ${ton(reste)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">🛢️</span><div class="grand"><b class="doc-n">${h(a.code)}</b><span class="doc-a"><span>${h(a.immatriculation)}</span>${etiqVeh(a)}</span></div></div>
       <div class="doc-d"><span>Vidange à <b>${km(a.vidange_km)}</b></span><span class="doc-b ${ton(reste)}">${reste === null ? 'Compteur inconnu' : reste > 0 ? `Reste ${km(reste)}` : reste === 0 ? 'À faire maintenant' : `Dépassée de ${km(-reste)}`}</span></div>
       <p class="petit doux">${a.km ? `Compteur : ${km(a.km)}${a.km_le ? ` le ${fDate(a.km_le)}` : ' (à l’enregistrement)'}` : 'Le compteur sera connu à la prochaine inspection.'}</p></li>`).join('')}</ul>` : ''}
     ${sans.length ? `<p class="doux" style="margin:14px 2px 0"><b>Prochaine vidange non renseignée :</b> ${sans.map((a) => h(a.code)).join(', ')}</p>` : ''}</div></section>`;
@@ -2414,7 +2425,7 @@ async function creerPdfDocuments(l, groupes) {
     if (y + 34 > BAS) await page(true); entete(false);
     if (!lignes.length) { style(10, false, DOUX); doc.text('Aucun document dans cette liste.', G + 2, y + 6); y += 9; }
     for (const o of lignes) {
-      const cel = [[[o.a.code || '', 1], [o.a.immatriculation || '', 0, DOUX]], ...(vide ? [[[o.noms.join(', '), 0]]] : [[[o.nom, 1], [o.source, 0, DOUX]], [o.fin && [fDate(o.fin), 1], [o.delai, 1, coul]]])]
+      const cel = [[[o.a.code || '', 1], [(o.a.immatriculation || '') + (estIncendie(o.a) ? ' · Véhicule incendie' : '') + (estIndispo(o.a) ? ' · Indisponible' : ''), 0, DOUX]], ...(vide ? [[[o.noms.join(', '), 0]]] : [[[o.nom, 1], [o.source, 0, DOUX]], [o.fin && [fDate(o.fin), 1], [o.delai, 1, coul]]])]
         .map((c, k) => c.filter(Boolean).flatMap(([s, gr, cc]) => { style(9.5, gr); return doc.splitTextToSize(pdfTxt(s) || '–', cols[k][1] - 4).map((q) => [q, gr, cc]); }).slice(0, 40));
       const hh = Math.max(...cel.map((c) => c.length)) * 4.3 + 3.4; if (y + hh > BAS) { await page(true); entete(true); }
       let px = G; cel.forEach((c, k) => { c.forEach(([s, gr, cc], q) => { style(9.5, gr, cc || TEXTE); doc.text(s, px + 2, y + 5 + q * 4.3); }); px += cols[k][1]; });
@@ -2457,7 +2468,7 @@ function dessinerAmbulanciers() {
 }
 
 /* ---------- Gestion des ambulances (liste partagée avec Ambu Track) ---------- */
-const STATUTS_AMB = { disponible: ['Disponible', 'ok'], reserve: ['Réserve', 'info'], maintenance: ['Maintenance', 'warn'], immobilisee: ['Immobilisée', 'bad'], hors_service: ['Hors service', 'bad'] };
+const STATUTS_AMB = { disponible: ['Disponible', 'ok'], reserve: ['Réserve', 'info'], maintenance: ['En maintenance', 'warn'], immobilisee: ['Immobilisée', 'bad'], hors_service: ['Hors service', 'bad'] };
 async function chargerGestion() {
   try { SUP.gestion = await supRpc('insp_sup_ambulances'); }
   catch (x) { SUP.gestion = { erreur: x.message }; }
@@ -2476,25 +2487,26 @@ function dessinerGestionAmbulances() {
   const q = (SUP.gestionQ || '').trim().toLowerCase(); const voirRetirees = !!SUP.gestionRetirees;
   const l = G.ambulances.filter((a) => (voirRetirees || a.actif) && (!q || [a.code, a.immatriculation, a.modele, a.site, a.marque].join(' ').toLowerCase().includes(q)));
   const nbRetirees = G.ambulances.filter((a) => !a.actif).length;
+  const ligneVeh = (a) => { const st = STATUTS_AMB[a.statut] || [a.statut, 'gris'], ko = estIndispo(a);
+    return `<div class="vh-ligne ${a.actif ? '' : 'retiree'}"><div class="grand"><b>${h(a.code)}</b> · ${h(a.immatriculation)}
+        ${a.actif ? `<span class="etiq e-${st[1]}">${h(st[0])}</span>` : '<span class="etiq e-gris">Retirée</span>'}
+        <div class="petit doux">${h([a.marque, a.modele, a.annee].filter(Boolean).join(' ') || 'Modèle non précisé')} · ${h(a.site || 'site ?')}${a.chassis ? ' · châssis ' + h(a.chassis) : ''}</div></div>
+      <div class="actions">${a.actif && a.peut_modifier ? `<button class="btn petit${ko ? ' vert' : ''}" data-g-dispo="${h(a.id)}">${ko ? '✅ Remettre disponible' : '⛔ Rendre indisponible'}</button>` : ''}
+        ${a.peut_modifier ? `<button class="btn petit" data-g-modifier="${h(a.id)}">✏️ Modifier</button>` : ''}
+        ${a.peut_gerer ? (a.actif ? `<button class="btn petit" data-g-retirer="${h(a.id)}" style="color:var(--rouge)">Retirer</button>` : `<button class="btn petit vert" data-g-remettre="${h(a.id)}">Remettre</button>`) : ''}</div></div>`; };
   z.innerHTML = `<div class="carte">
-    <div class="ligne" style="margin-bottom:6px"><h2 class="grand" style="margin:0">Ambulances</h2>
-      ${G.peut_creer ? '<button class="btn prim" id="g-ajouter">＋ Ajouter une ambulance</button>' : ''}</div>
-    <p class="doux petit" style="margin-top:4px">Cette liste est la même que dans Ambu Track : les ambulances actives sont proposées aux ambulanciers dans leur inspection.
+    <div class="ligne" style="margin-bottom:6px"><h2 class="grand" style="margin:0;flex:1 1 180px">Véhicules</h2>
+      ${G.peut_creer ? '<button class="btn prim" id="g-ajouter">＋ Ajouter</button>' : ''}</div>
+    <p class="doux petit" style="margin-top:4px">Cette liste est la même que dans Ambu Track : les ambulances sont proposées aux ambulanciers dans leur inspection, les indisponibles à part. Les véhicules d’incendie ne leur sont pas proposés.
       « Retirer » masque une ambulance sans effacer son historique ; vous pouvez la remettre à tout moment.</p>
     <div class="filtres"><input type="search" id="g-q" placeholder="Rechercher (code, immatriculation, modèle, site)" value="${h(SUP.gestionQ || '')}">
       ${nbRetirees ? `<label><input type="checkbox" id="g-retirees" ${voirRetirees ? 'checked' : ''}> Voir les retirées (${nbRetirees})</label>` : ''}</div>
-    <div id="g-liste">${l.map((a) => {
-      const st = STATUTS_AMB[a.statut] || [a.statut, 'gris'];
-      return `<div class="vh-ligne ${a.actif ? '' : 'retiree'}"><div class="grand"><b>${h(a.code)}</b> · ${h(a.immatriculation)}
-          ${a.actif ? `<span class="etiq e-${st[1]}">${h(st[0])}</span>` : '<span class="etiq e-gris">Retirée</span>'}
-          <div class="petit doux">${h([a.marque, a.modele, a.annee].filter(Boolean).join(' ') || 'Modèle non précisé')} · ${h(a.site || 'site ?')}${a.chassis ? ' · châssis ' + h(a.chassis) : ''}</div></div>
-        <div class="actions">${a.peut_modifier ? `<button class="btn petit" data-g-modifier="${h(a.id)}">✏️ Modifier</button>` : ''}
-          ${a.peut_gerer ? (a.actif ? `<button class="btn petit" data-g-retirer="${h(a.id)}" style="color:var(--rouge)">Retirer</button>` : `<button class="btn petit vert" data-g-remettre="${h(a.id)}">Remettre</button>`) : ''}</div></div>`;
-    }).join('') || '<p class="doux">Aucune ambulance pour ces critères.</p>'}</div></div>`;
+    <div id="g-liste">${[['✅ Ambulances disponibles', 'ok', l.filter((a) => a.actif && !estIncendie(a) && !estIndispo(a))], ['⛔ Ambulances indisponibles', 'bad', l.filter((a) => a.actif && !estIncendie(a) && estIndispo(a))], ['🚒 Véhicules d’intervention incendie', 'feu', l.filter((a) => a.actif && estIncendie(a))], ['Véhicules retirés', '', l.filter((a) => !a.actif)]].filter((g) => g[2].length).map(([titre, cl, gl]) => `<section class="g-grp ${cl}"><h3>${titre} <span>${gl.length}</span></h3>${gl.map(ligneVeh).join('')}</section>`).join('') || '<p class="doux">Aucun véhicule pour ces critères.</p>'}</div></div>`;
   $('#g-q').oninput = (e) => { SUP.gestionQ = e.target.value; const pos = e.target.selectionStart; dessinerGestionAmbulances(); const n = $('#g-q'); n.focus(); n.setSelectionRange(pos, pos); };
   if ($('#g-retirees')) $('#g-retirees').onchange = (e) => { SUP.gestionRetirees = e.target.checked; dessinerGestionAmbulances(); };
   if ($('#g-ajouter')) $('#g-ajouter').onclick = () => formulaireAmbulance(null);
   $$('[data-g-modifier]').forEach((b) => b.onclick = () => formulaireAmbulance(G.ambulances.find((a) => a.id === b.dataset.gModifier)));
+  $$('[data-g-dispo]').forEach((b) => b.onclick = () => changerDisponibilite(G.ambulances.find((a) => a.id === b.dataset.gDispo)));
   $$('[data-g-retirer]').forEach((b) => b.onclick = async () => {
     const a = G.ambulances.find((x) => x.id === b.dataset.gRetirer);
     if (!(await confirmer(`Retirer ${a.code} (${a.immatriculation}) de la liste ? Les ambulanciers ne pourront plus la choisir. Son historique est conservé et vous pourrez la remettre.`, 'Retirer', 'rouge'))) return;
@@ -2504,6 +2516,16 @@ function dessinerGestionAmbulances() {
     const a = G.ambulances.find((x) => x.id === b.dataset.gRemettre);
     try { await supRpc('insp_sup_activer_ambulance', { p_id: a.id, p_actif: true }); await apresChangementAmbulance(`${a.code} remise dans la liste`); } catch (x) { toast(x.message, 'bad'); }
   });
+}
+function changerDisponibilite(a) {
+  const dispo = estIndispo(a);
+  const m = ouvrirModale(`<div class="entete"><h2>${dispo ? 'Remettre disponible' : 'Rendre indisponible'}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+    <p style="margin-top:0"><b>${h(a.code)}</b> · ${h(a.immatriculation)}</p>
+    <label class="champ"><span>${dispo ? 'Précision (facultatif)' : 'Motif'}</span><input type="text" id="dispo-motif" maxlength="200" placeholder="${dispo ? 'Ex. maintenance terminée' : 'Ex. maintenance à faire'}"></label>
+    <div class="erreurs" id="err-dispo"></div><div class="ligne"><button type="button" class="btn grand" data-fermer>Annuler</button><button type="button" class="btn grand ${dispo ? 'prim' : 'rouge'}" id="ok-dispo">Confirmer</button></div>`);
+  $('#ok-dispo', m).onclick = async (e) => { const b = e.currentTarget; b.disabled = true;
+    try { await supRpc('insp_sup_disponibilite', { p_id: a.id, p_disponible: dispo, p_motif: $('#dispo-motif', m).value.trim() }); fermerModale(); await apresChangementAmbulance(`${a.code} : ${dispo ? 'disponible' : 'indisponible'}`); }
+    catch (x) { $('#err-dispo', m).textContent = x.horsLigne ? 'Pas de connexion au serveur : rien n’a été enregistré.' : x.message; b.disabled = false; } };
 }
 function formulaireAmbulance(a) {
   const G = SUP.gestion; const nouveau = !a; a = a || { marque: 'Toyota', categorie_permis: 'B' };
@@ -2521,6 +2543,7 @@ function formulaireAmbulance(a) {
         <label class="champ"><span>Site <em>*</em></span><select name="site_id" ${siteFige ? 'disabled' : ''}><option value="">— Choisir —</option>
           ${sites.map((s) => `<option value="${h(s.id)}" ${a.site_id === s.id ? 'selected' : ''}>${h(s.nom)}</option>`).join('')}
           ${a.site_id && !sites.some((s) => s.id === a.site_id) ? `<option value="${h(a.site_id)}" selected>${h(a.site || 'site actuel')}</option>` : ''}</select></label>
+        <label class="champ"><span>Type de véhicule</span><select name="categorie"><option value="ambulance">Ambulance</option><option value="incendie" ${estIncendie(a) ? 'selected' : ''}>Véhicule d’intervention incendie</option></select></label>
         <label class="champ"><span>Permis requis</span><select name="categorie_permis">${['B', 'C', 'D'].map((c) => `<option ${a.categorie_permis === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label class="champ"><span>Kilométrage de départ</span><input type="text" name="km_initial" inputmode="numeric" maxlength="7" value="${h(a.km_initial ?? '')}"></label>
       </div>
@@ -2532,7 +2555,7 @@ function formulaireAmbulance(a) {
     </form>`, true);
   $('#f-amb', m).onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; const err = $('#err-amb', m); err.textContent = '';
-    const d = Object.fromEntries(['code', 'immatriculation', 'marque', 'modele', 'annee', 'chassis', 'site_id', 'categorie_permis', 'km_initial', 'notes'].map((k) => [k, f[k].value.trim()]));
+    const d = Object.fromEntries(['code', 'immatriculation', 'marque', 'modele', 'annee', 'chassis', 'site_id', 'categorie_permis', 'categorie', 'km_initial', 'notes'].map((k) => [k, f[k].value.trim()]));
     d.immatriculation = d.immatriculation.toUpperCase(); d.chassis = d.chassis.toUpperCase(); d.km_initial = d.km_initial.replace(/\s/g, '');
     const manque = [];
     if (!d.code) manque.push('le code'); if (!d.immatriculation) manque.push('l’immatriculation'); if (!d.site_id) manque.push('le site');

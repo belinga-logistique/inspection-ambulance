@@ -1,6 +1,6 @@
 // Inspection ambulance — service worker : ouverture hors ligne de l'application.
 // Les données (Supabase) ne passent jamais par le cache : elles sont gérées par l'application.
-const VERSION = '2.10.0';
+const VERSION = '2.11.0';
 const CACHE_APP = 'insp-app-' + VERSION;
 const CACHE_LIB = 'insp-lib-1';
 const APP = ['./', './index.html', './manifest.webmanifest', './icone.svg', './icone-192.png', './icone-512.png', './polices/space-grotesk-latin-500-normal.woff2', './polices/space-grotesk-latin-700-normal.woff2'];
