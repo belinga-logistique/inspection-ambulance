@@ -306,7 +306,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 .tab-docs .btn.lien{padding:4px 0;min-height:0}.delai{font-weight:700;font-size:14px}.delai.bad{color:var(--rouge)}.delai.warn{color:var(--warn)}.delai.ok{color:var(--ok)}
 .docs-kpis{grid-template-columns:repeat(4,1fr)}@media(max-width:900px){.docs-kpis{grid-template-columns:repeat(2,1fr)}}.kpi.eteint{opacity:.45}
 .doc-p{background:#fff;border-radius:26px;overflow:hidden;margin-bottom:18px}
-.doc-t{display:flex;align-items:center;gap:12px;padding:16px 20px;color:#fff;background:var(--gris)}.doc-p.bad .doc-t{background:var(--rouge-f)}.doc-p.ok .doc-t{background:var(--ok)}
+.doc-t{display:flex;align-items:center;gap:12px;padding:16px 20px;color:#fff;background:var(--gris)}.doc-p.bad .doc-t{background:var(--rouge-f)}.doc-p.ok .doc-t{background:var(--ok)}.doc-p.vid .doc-t{background:var(--nuit-2)}
 .doc-t .grand,.doc-h .grand{flex:1;min-width:0}.doc-a span{white-space:nowrap}.doc-t>span{font-size:26px}.doc-t h2{margin:0;color:#fff;font-size:22px}.doc-t p{margin:4px 0 0;font-size:14px;color:#fff}.doc-nb{font-size:32px;line-height:1}
 .doc-c{padding:16px}.doc-s{margin:4px 2px 10px;font-size:17px}.docs-l+.doc-s{margin-top:22px}
 .docs-l{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
@@ -419,7 +419,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.9.0',
+  VERSION: '2.10.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -2361,6 +2361,7 @@ function contenuDocuments() {
   z.innerHTML = `<div class="kpis docs-kpis">${DOC_GROUPES.map(([g, , court, t2]) => `<button type="button" class="kpi ${t2}${DOCT.filtre && DOCT.filtre !== g ? ' eteint' : ''}" data-g="${g}" aria-pressed="${DOCT.filtre === g}"><b>${nb(g)}</b><span>${court}</span></button>`).join('')}</div>
     ${DOCT.filtre ? '<button type="button" class="btn petit" id="docs-tout" style="margin-bottom:12px">← Voir tous les documents</button>' : ''}
     ${DOC_PARTIES.map(partie).join('')}
+    ${DOCT.filtre ? '' : htmlVidanges()}
     <div class="carte"><p class="doux" style="margin-top:0">Cette rubrique se remplit toute seule avec les inspections et Ambu Track. Pour ajouter ou renouveler un document avec sa photo, enregistrez-le dans Ambu Track : il apparaît ici aussitôt.</p>
       <div class="ligne"><button class="btn prim grand" id="docs-pdf">📄 PDF des documents</button><button class="btn grand" id="docs-part" hidden>📤 Partager</button>
       <a class="btn grand" href="https://belinga-logistique.github.io/ambu-track/#/entretien?onglet=documents">＋ Enregistrer un document</a></div></div>`;
@@ -2369,6 +2370,17 @@ function contenuDocuments() {
   $$('[data-voir]', z).forEach((b) => b.onclick = () => ouvrirDetail(b.dataset.voir));
   $$('[data-photo]', z).forEach((b) => b.onclick = () => voirDocument(b.dataset.photo, b.dataset.titre));
   boutonsPdf($('#docs-pdf'), $('#docs-part'), () => creerPdfDocuments(l, vus.map((q) => q[0])));
+}
+/** 2.10 : prochaine vidange de chaque ambulance, au kilométrage (valeur enregistrée dans Ambu Track, compteur de la dernière inspection). */
+function htmlVidanges() {
+  const km = (n) => Number(n).toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0km', A = SUP.documents.ambulances;
+  const l = A.filter((a) => a.vidange_km).map((a) => ({ a, reste: a.km ? a.vidange_km - a.km : null })).sort((x, y) => (x.reste ?? 1e9) - (y.reste ?? 1e9)), sans = A.filter((a) => !a.vidange_km);
+  const ton = (n) => (n === null ? '' : n <= 0 ? 'bad' : n <= 500 ? 'warn' : 'ok');
+  return `<section class="doc-p vid" data-partie="vidanges"><div class="doc-t"><span aria-hidden="true">🛢️</span><div class="grand"><h2>Prochaines vidanges</h2><p>La plus proche est en premier.</p></div><b class="doc-nb">${l.length}</b></div><div class="doc-c">
+    ${l.length ? `<ul class="docs-l">${l.map(({ a, reste }) => `<li class="doc-f ${ton(reste)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">🛢️</span><div class="grand"><b class="doc-n">${h(a.code)}</b><span class="doc-a"><span>${h(a.immatriculation)}</span></span></div></div>
+      <div class="doc-d"><span>Vidange à <b>${km(a.vidange_km)}</b></span><span class="doc-b ${ton(reste)}">${reste === null ? 'Compteur inconnu' : reste > 0 ? `Reste ${km(reste)}` : reste === 0 ? 'À faire maintenant' : `Dépassée de ${km(-reste)}`}</span></div>
+      <p class="petit doux">${a.km ? `Compteur : ${km(a.km)}${a.km_le ? ` le ${fDate(a.km_le)}` : ' (à l’enregistrement)'}` : 'Le compteur sera connu à la prochaine inspection.'}</p></li>`).join('')}</ul>` : ''}
+    ${sans.length ? `<p class="doux" style="margin:14px 2px 0"><b>Prochaine vidange non renseignée :</b> ${sans.map((a) => h(a.code)).join(', ')}</p>` : ''}</div></section>`;
 }
 /** Photo d'un document : chargée seulement quand on la demande, avec un bouton pour la tourner. */
 const DOC_VUES = new Map();
