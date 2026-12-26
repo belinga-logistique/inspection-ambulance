@@ -300,6 +300,9 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 #btn-nouvelle::before,#btn-reprendre::before{content:"";position:absolute;left:0;right:0;bottom:12px;height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 46px)}
 @keyframes ms-arrive{from{transform:translateX(-230px)}}
 .liste-insp li{padding:16px 2px}.liste-insp b{font-size:18px;letter-spacing:-.02em}
+.date-doc{margin:0 0 8px}.date-doc span{font-size:14.5px;font-weight:500}
+.su-doc{border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:14.5px;font-weight:500}
+.su-doc.ok{background:var(--ok-c);color:#0b5a3a}.su-doc.warn{background:var(--warn-c);color:#7a3d00}.su-doc.bad{background:var(--rouge-c);color:var(--rouge-f);font-weight:700}
 .connues ul{margin:10px 0;padding-left:20px}.connues li{margin-bottom:10px}
 .deja{background:var(--warn-c);color:#7a3d00;border-radius:14px;padding:9px 13px;margin-bottom:10px;font-size:14.5px;font-weight:500}
 /* étapes de l'inspection */
@@ -401,7 +404,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.4.0',
+  VERSION: '2.5.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -414,7 +417,11 @@ const SECTIONS = [
   { cle: 'mecanique', titre: 'Mécanique / conduite', elements: ['Démarrage moteur et tableau de bord', 'Freins et frein de stationnement', 'Direction et suspension', 'Niveaux des fluides et absence de fuites', 'Batterie et alimentation électrique du véhicule', 'Climatisation de la cabine conducteur'] },
   { cle: 'cabine', titre: 'Cabine conducteur et cellule sanitaire', elements: ['Propreté de la cabine conducteur', 'Propreté de la cellule sanitaire', 'Rangement et arrimage des équipements', 'Climatisation de la cellule sanitaire', 'Éclairage et prises électriques', 'Portes, serrures et ceintures de sécurité'] },
   { cle: 'equipement', titre: 'Équipement médical et sécurité', elements: ["Bouteilles d'oxygène, pression et arrimage", "Débitmètres et système d'administration d'oxygène", 'Défibrillateur, batterie et accessoires', 'Aspirateur de mucosités portable', 'Brancard, système de verrouillage et sangles', 'Trousse de premiers secours et consommables', 'Extincteur et date de péremption'] },
+  { cle: 'administratif', titre: 'Documents administratifs', elements: ['Assurance', 'Visite technique', 'Carte grise', "Carte d'extincteur"] },
 ];
+/* 2.5 : documents → type dans Ambu Track ; la carte grise n'a pas de date d'expiration. */
+const DOCS = { Assurance: 'assurance', 'Visite technique': 'visite_technique', 'Carte grise': 'carte_grise', "Carte d'extincteur": 'extincteur' };
+const DOCS_DATES = ['Assurance', 'Visite technique', "Carte d'extincteur"];
 const VUES = [['Vue avant', 'Vue arrière'], ['Côté gauche', 'Côté droit'], ['Cabine conducteur', 'Cellule sanitaire'], ['Brancard / sangles', 'Équipement médical / défauts']];
 const ETAPES = ['Informations générales', ...SECTIONS.map((s) => s.titre), 'Défauts, actions et remise', 'Photographies', 'Vérification et envoi'];
 const TYPES = ['Début de rotation', 'Fin de rotation', 'Autre'];
@@ -423,6 +430,15 @@ const ETATS = [['Opérationnel', 'v-ok'], ['Opérationnel avec restrictions', 'v
 const COMPARAISONS = ['Aucun changement signalé', 'Changement / défaut documenté'];
 const LIB_VAL = { OK: 'OK', NON: 'NON', SO: 'S.O.' };
 
+/** Les inspections d'avant la version 2.5 n'ont pas la partie administrative : on ne montre pas des lignes vides. */
+const sectionsDe = (x) => SECTIONS.filter((s) => s.cle !== 'administratif' || x.controles?.administratif);
+const finDoc = (x, s, e) => (s.cle === 'administratif' && x.documents?.[e] ? ` (expire le ${fDate(x.documents[e])})` : '');
+/** Validité d'un document à la date de l'inspection. */
+function avisDoc(date, jour) {
+  if (!date) return null;
+  const n = Math.round((new Date(date + 'T12:00:00Z') - new Date((jour || aujourdhui()) + 'T12:00:00Z')) / 864e5);
+  return n < 0 ? { ton: 'bad', texte: `Date dépassée depuis le ${fDate(date)}` } : n <= 30 ? { ton: 'warn', texte: n ? `Expire bientôt : dans ${n} jour${n > 1 ? 's' : ''}, le ${fDate(date)}` : 'Expire aujourd’hui' } : { ton: 'ok', texte: `Valide jusqu’au ${fDate(date)}` };
+}
 /* =================================================================== Outils */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -641,6 +657,10 @@ const S = {
   vignettes: {},
   installer: null,
 };
+if (S.brouillon && !S.brouillon.controles?.administratif) {   // inspection commencée avant la version 2.5 : on ajoute l'étape sans rien perdre
+  const B = S.brouillon, k = SECTIONS.length; (B.controles ||= {}).administratif = {}; if (B.etapeMax >= k) B.etapeMax = k; if (B.etape >= k) B.etape = k;
+}
+if (S.brouillon) S.brouillon.documents ||= {};
 const sauverBrouillon = () => lsSet('insp.brouillon', S.brouillon);
 const sauverHistorique = () => lsSet('insp.historique', S.historique.slice(0, 60));
 function majHisto(id, modif) {
@@ -772,7 +792,7 @@ async function chargerReferentiel() {
   if (!S.session) return;
   try {
     const r = await rpc('insp_referentiel', { p_jeton: S.session.jeton });
-    S.ref = { ambulances: r.ambulances, sites: r.sites, dernieres: r.dernieres, signalements: r.signalements || [], reparations: r.reparations || [], le: new Date().toISOString() };
+    S.ref = { ambulances: r.ambulances, sites: r.sites, dernieres: r.dernieres, signalements: r.signalements || [], documents: r.documents || {}, reparations: r.reparations || [], le: new Date().toISOString() };
     S.session.profil = r.profil; lsSet('insp.session', S.session); lsSet('insp.ref', S.ref); majHaut();
   } catch (x) { if (x.session) deconnexionLocale('Session terminée : reconnectez-vous.'); }
 }
@@ -877,14 +897,14 @@ async function ouvrirMesPhotos(id) {
   brancherPhotos(m, photos, 'amb', (vue, marques) => rpc('insp_annoter_photo', { p_jeton: S.session.jeton, p_inspection_id: id, p_vue: vue, p_marques: marques }));
 }
 
-/* =================================================================== Inspection (assistant en 8 étapes) */
+/* =================================================================== Inspection (assistant en 9 étapes) */
 function nouvelleInspection() {
   const p = S.session.profil || {};
   S.brouillon = {
     id: uuid(), debut: new Date().toISOString(), etape: 0, etapeMax: 0,
     site: p.site || '', site_autre: '', ambulance_id: '', immat_autre: '', code_ambulance: '', immatriculation: '',
     chauffeur: nomComplet(p), date_inspection: aujourdhui(), heure: heureMaintenant(), type_inspection: '', type_autre: '',
-    km: '', carburant: '', controles: Object.fromEntries(SECTIONS.map((s) => [s.cle, {}])), commentaires: {},
+    km: '', carburant: '', controles: Object.fromEntries(SECTIONS.map((s) => [s.cle, {}])), documents: {}, commentaires: {},
     defauts: [], etat_vehicule: '', nom_chauffeur: nomComplet(p), nom_representant: '', confirme: false, signature: '', signe_le: '',
     photos: {}, photos_commentaires: {}, comparaison: '',
   };
@@ -1023,10 +1043,15 @@ function contenuEtape(i) {
   }
   if (i >= 1 && i <= SECTIONS.length) {
     const s = SECTIONS[i - 1]; const rep = B.controles[s.cle] || {}; const connues = anomaliesConnues(B);
-    const non = s.elements.some((e) => rep[e] === 'NON');
-    return `<p class="legende">OK = conforme · NON = non conforme · S.O. = sans objet</p>
-    <button type="button" class="btn bloc petit" id="tout-ok" style="margin-bottom:6px">✓ Tout le reste est conforme (OK)</button>
-    ${s.elements.map((e, k) => `<div class="ctrl${rep[e] === 'NON' ? ' non' : ''}" id="ctrl-${k}"><div class="lib">${h(e)}</div>${((q) => (q ? `<div class="deja">⚠️ Déjà signalé le ${fDate(q.x.date_inspection)} par ${h(q.x.ambulancier)}${q.texte ? ` : « ${h(q.texte)} »` : ''}. Toujours là ? Cochez NON.</div>` : ''))(connues.get('ctrl:' + cleTexte(e)))}<div class="btns">
+    const non = s.elements.some((e) => rep[e] === 'NON'); const adm = s.cle === 'administratif';
+    const enregistres = (S.ref?.documents || {})[B.ambulance_id] || {};
+    const doc = (e, k) => { if (!adm) return '';
+      const su = avisDoc(enregistres[DOCS[e]], B.date_inspection), v = avisDoc(B.documents[e], B.date_inspection);
+      return `${su ? `<div class="su-doc ${su.ton}">📄 Dans Ambu Track : ${h(su.texte[0].toLowerCase() + su.texte.slice(1))}</div>` : ''}
+        ${DOCS_DATES.includes(e) ? `<label class="champ date-doc"><span>Date d’expiration écrite sur le document</span><input type="date" data-doc="${k}" id="doc-${k}" value="${h(B.documents[e] || '')}"></label><div data-avis="${k}">${v ? `<div class="su-doc ${v.ton}">${h(v.texte)}</div>` : ''}</div>` : ''}`; };
+    return `<p class="legende">${adm ? 'OK = présent et valide · NON = expiré ou absent · S.O. = sans objet' : 'OK = conforme · NON = non conforme · S.O. = sans objet'}</p>
+    ${adm ? '<p class="doux" style="margin-top:0">Regardez les papiers dans le véhicule. Si vous mettez la date, l’application coche OK ou NON pour vous.</p>' : '<button type="button" class="btn bloc petit" id="tout-ok" style="margin-bottom:6px">✓ Tout le reste est conforme (OK)</button>'}
+    ${s.elements.map((e, k) => `<div class="ctrl${rep[e] === 'NON' ? ' non' : ''}" id="ctrl-${k}"><div class="lib">${h(e)}</div>${((q) => (q ? `<div class="deja">⚠️ Déjà signalé le ${fDate(q.x.date_inspection)} par ${h(q.x.ambulancier)}${q.texte ? ` : « ${h(q.texte)} »` : ''}. Toujours là ? Cochez NON.</div>` : ''))(connues.get('ctrl:' + cleTexte(e)))}${doc(e, k)}<div class="btns">
       ${['OK', 'NON', 'SO'].map((v) => `<button type="button" data-sec="${s.cle}" data-i="${k}" data-val="${v}" class="${rep[e] === v ? 'sel' : ''}">${LIB_VAL[v]}</button>`).join('')}</div></div>`).join('')}
     <label class="champ" style="margin-top:12px"><span>Commentaires / défauts ${non ? '<em>*</em>' : ''}</span>
       <textarea data-comm="${s.cle}" id="c-comm" placeholder="Décrire chaque élément coché « NON »">${h(B.commentaires[s.cle] || '')}</textarea></label>`;
@@ -1079,7 +1104,7 @@ function contenuEtape(i) {
     <dt>Photos</dt><dd>${nbPhotos} / 8 · ${h(B.comparaison)}</dd>
     <dt>Position</dt><dd>${B.latitude ? `GPS relevé (± ${h(B.precision_m)} m)` : 'Non relevée (GPS indisponible)'}</dd>
   </dl>
-  ${n && !defauts.length ? '<div class="note warn">Des éléments sont NON mais aucun défaut n’est déclaré à l’étape 6.</div>' : ''}
+  ${n && !defauts.length ? '<div class="note warn">Des éléments sont NON mais aucun défaut n’est déclaré à l’étape ' + (SECTIONS.length + 2) + '.</div>' : ''}
   ${!navigator.onLine ? '<div class="note info">Pas de réseau : l’inspection sera gardée sur le téléphone et envoyée automatiquement au retour du réseau.</div>' : ''}
   <h2 id="titre-signature">Signature du chauffeur <em style="color:var(--rouge);font-style:normal">*</em></h2>
   <p class="doux" style="margin-top:0">En signant, je confirme l’inspection et les observations signalées ci-dessus.</p>
@@ -1150,6 +1175,13 @@ function brancherEtape(i) {
     const etoile = $('#c-comm')?.previousElementSibling;
     if (etoile) etoile.innerHTML = 'Commentaires / défauts' + (Object.values(B.controles[s.cle]).includes('NON') ? ' <em>*</em>' : '');
   });
+  $$('[data-doc]', z).forEach((t) => t.addEventListener('change', () => {
+    const k = +t.dataset.doc, e = SECTIONS[i - 1].elements[k], v = /^20\d\d-/.test(t.value) ? t.value : ''; const a = avisDoc(v, B.date_inspection);
+    if (v) B.documents[e] = v; else delete B.documents[e];
+    sauverBrouillon(); $(`[data-avis="${k}"]`, z).innerHTML = a ? `<div class="su-doc ${a.ton}">${h(a.texte)}</div>` : '';
+    const rep = B.controles.administratif[e], choix = !a ? '' : a.ton === 'bad' ? 'NON' : !rep ? 'OK' : '';   // date dépassée : NON d'office
+    if (choix && rep !== choix) $(`[data-sec="administratif"][data-i="${k}"][data-val="${choix}"]`, z).click();
+  }));
   if ($('#tout-ok')) $('#tout-ok').onclick = () => {
     const s = SECTIONS[i - 1]; s.elements.forEach((e) => { if (!B.controles[s.cle][e]) B.controles[s.cle][e] = 'OK'; });
     sauverBrouillon(); reafficher();
@@ -1202,6 +1234,7 @@ function validerEtape(i) {
     const manque = s.elements.map((x, k) => (rep[x] ? -1 : k)).filter((k) => k >= 0);
     if (manque.length) e.push({ msg: `${manque.length} élément(s) sans réponse : cochez OK, NON ou S.O.`, sel: manque.map((k) => '#ctrl-' + k).join(','), classe: 'manque' });
     if (Object.values(rep).includes('NON') && !(B.commentaires[s.cle] || '').trim()) e.push({ msg: 'Décrivez chaque élément coché « NON » dans les commentaires.', sel: '#c-comm' });
+    if (s.cle === 'administratif') s.elements.forEach((x, k) => { if (rep[x] === 'OK' && avisDoc(B.documents[x], B.date_inspection)?.ton === 'bad') e.push({ msg: `${x} : la date est dépassée, cochez NON (ou corrigez la date).`, sel: '#ctrl-' + k, classe: 'manque' }); });
   } else if (i === SECTIONS.length + 1) {
     B.defauts.forEach((d, k) => { if (!d.defaut.trim() && (d.action.trim() || d.deja_present)) e.push({ msg: `Défaut n° ${k + 1} : décrivez le défaut ou retirez la fiche.`, sel: '#def-' + k }); });
     if (!B.etat_vehicule) e.push({ msg: 'Choisissez l’état déclaré du véhicule.', sel: '#c-etat .choix button' });
@@ -1226,7 +1259,7 @@ async function envoyerInspection() {
   const data = {
     id: B.id, site: siteDe(B), ambulance_id: a ? a.id : null, code_ambulance: a ? a.code : null, immatriculation: immatDe(B),
     chauffeur: B.chauffeur.trim(), date_inspection: B.date_inspection, heure: B.heure, type_inspection: typeDe(B),
-    km: +B.km, carburant: B.carburant, controles: B.controles,
+    km: +B.km, carburant: B.carburant, controles: B.controles, documents: B.documents || {},
     commentaires: Object.fromEntries(Object.entries(B.commentaires).filter(([, v]) => v.trim())),
     defauts: B.defauts.filter((d) => d.defaut.trim()).map((d) => ({ defaut: d.defaut.trim(), deja_present: d.deja_present, action: d.action.trim() })),
     etat_vehicule: B.etat_vehicule, nom_chauffeur: B.nom_chauffeur.trim(), nom_representant: B.nom_representant.trim(), confirme: true,
@@ -1702,10 +1735,10 @@ async function creerPdf(x, a) {
   champ('État du véhicule', x.etat_vehicule, coulEtat);
   champ('Non-conformités', x.nb_non ? `${x.nb_non} élément(s) NON` : 'Aucune', x.nb_non ? ROUGE : VERT);
 
-  for (const s of SECTIONS) {
+  for (const s of sectionsDe(x)) {
     titre(s.titre);
     s.elements.forEach((e) => { const v = x.controles?.[s.cle]?.[e]; const non = v === 'NON';
-      ligne([{ t: e, l: L - 24, gras: non, coul: non ? ROUGE : NUIT }, { t: LIB_VAL[v] || '—', l: 24, gras: true, droite: true, coul: non ? ROUGE : v === 'OK' ? VERT : DOUX }], non ? [253, 232, 230] : null); });
+      ligne([{ t: e + finDoc(x, s, e), l: L - 24, gras: non, coul: non ? ROUGE : NUIT }, { t: LIB_VAL[v] || '—', l: 24, gras: true, droite: true, coul: non ? ROUGE : v === 'OK' ? VERT : DOUX }], non ? [253, 232, 230] : null); });
     if (x.commentaires?.[s.cle]) ligne([{ t: 'Commentaire : ' + x.commentaires[s.cle], l: L }], [238, 244, 250]);
   }
   titre('Défauts, actions et remise');
@@ -1882,7 +1915,7 @@ function modifierInspection(x) {
       ${texte('me-date', 'Date', x.date_inspection, `type="date" max="${aujourdhui()}"`)}${texte('me-heure', 'Heure', x.heure, 'type="time"')}
       ${texte('me-km', 'Kilométrage (km)', x.km, 'type="text" inputmode="numeric" maxlength="7"')}<label class="champ"><span>Carburant</span>${liste('me-carb', CARBURANTS, x.carburant)}</label></div>
     ${texte('me-chauf', 'Chauffeur', x.chauffeur)}
-    ${SECTIONS.map((s) => `<h3>${h(s.titre)}</h3>${s.elements.map((e, k) => { const v = E.controles[s.cle]?.[e]; return `<div class="ctrl${v === 'NON' ? ' non' : ''}"><div class="lib">${h(e)}</div><div class="btns">${['OK', 'NON', 'SO'].map((q) => `<button type="button" data-me="${s.cle}" data-i="${k}" data-val="${q}" class="${v === q ? 'sel' : ''}">${LIB_VAL[q]}</button>`).join('')}</div></div>`; }).join('')}
+    ${sectionsDe(x).map((s) => `<h3>${h(s.titre)}</h3>${s.elements.map((e, k) => { const v = E.controles[s.cle]?.[e]; return `<div class="ctrl${v === 'NON' ? ' non' : ''}"><div class="lib">${h(e)}</div>${s.cle === 'administratif' && DOCS_DATES.includes(e) ? `<label class="champ date-doc"><span>Date d’expiration</span><input type="date" data-me-doc="${h(e)}" value="${h(x.documents?.[e] || '')}"></label>` : ''}<div class="btns">${['OK', 'NON', 'SO'].map((q) => `<button type="button" data-me="${s.cle}" data-i="${k}" data-val="${q}" class="${v === q ? 'sel' : ''}">${LIB_VAL[q]}</button>`).join('')}</div></div>`; }).join('')}
       <label class="champ" style="margin-top:12px"><span>Commentaires / défauts</span><textarea data-me-comm="${s.cle}" placeholder="Décrire chaque élément coché « NON »">${h(x.commentaires?.[s.cle] || '')}</textarea></label>`).join('')}
     <h3>Défauts (3 au maximum)</h3><div id="me-defauts"></div>
     <h3>Remise du véhicule</h3>
@@ -1919,13 +1952,14 @@ function modifierInspection(x) {
   $('#me-ok').onclick = async () => {
     const v = (id) => $(id).value.trim(), textes = (attr) => Object.fromEntries($$(`[${attr}]`, m).map((q) => [q.getAttribute(attr), q.value.trim()]).filter(([, q]) => q));
     const data = { ambulance_id: v('#me-amb') || null, immatriculation: x.immatriculation, site: v('#me-site'), type_inspection: v('#me-type'), date_inspection: v('#me-date'), heure: v('#me-heure'), km: v('#me-km'), carburant: v('#me-carb'),
-      chauffeur: v('#me-chauf'), controles: E.controles, commentaires: textes('data-me-comm'), photos_commentaires: textes('data-me-photo'), etat_vehicule: v('#me-etat'), nom_chauffeur: v('#me-nomc'), nom_representant: v('#me-rep'), comparaison: v('#me-comp'),
+      chauffeur: v('#me-chauf'), controles: E.controles, documents: textes('data-me-doc'), commentaires: textes('data-me-comm'), photos_commentaires: textes('data-me-photo'), etat_vehicule: v('#me-etat'), nom_chauffeur: v('#me-nomc'), nom_representant: v('#me-rep'), comparaison: v('#me-comp'),
       defauts: E.defauts.filter((q) => q.defaut.trim()).map((q) => ({ defaut: q.defaut.trim(), deja_present: q.deja_present, action: q.action.trim() })) };
     const err = [], sansTexte = SECTIONS.filter((s) => Object.values(E.controles[s.cle] || {}).includes('NON') && !data.commentaires[s.cle]);
     if (!data.date_inspection || !data.heure) err.push('Indiquez la date et l’heure.');
     if (!/^\d+$/.test(data.km)) err.push('Indiquez le kilométrage (chiffres uniquement).');
     if (!data.chauffeur || !data.nom_chauffeur || !data.nom_representant) err.push('Les noms du chauffeur et du représentant médical sont obligatoires.');
     if (sansTexte.length) err.push('Décrivez les éléments « NON » dans les commentaires : ' + sansTexte.map((s) => s.titre).join(', ') + '.');
+    Object.entries(data.documents).forEach(([e, q]) => { if (E.controles.administratif?.[e] === 'OK' && avisDoc(q, data.date_inspection)?.ton === 'bad') err.push(`${e} : la date est dépassée, cochez NON (ou corrigez la date).`); });
     if (E.defauts.some((q) => !q.defaut.trim() && (q.action.trim() || q.deja_present))) err.push('Décrivez chaque défaut ou retirez la fiche vide.');
     $('#me-err').innerHTML = err.map(h).join('<br>'); if (err.length) return;
     const b = $('#me-ok'); b.disabled = true; b.textContent = '⏳ Enregistrement…';
@@ -1941,7 +1975,7 @@ async function ouvrirDetail(id) {
   let x;
   try { x = await supRpc('insp_sup_inspection', { p_id: id }); } catch (e) { ouvrirModale(`<div class="erreurs">${h(e.message)}</div><button class="btn" data-fermer>Fermer</button>`); return; }
   const a = ambulancier(x.ambulancier_id);
-  const sections = SECTIONS.map((s) => `<h3>${h(s.titre)}</h3><table class="tab-ctrl">${s.elements.map((e) => { const v = x.controles?.[s.cle]?.[e]; return `<tr class="${v === 'NON' ? 'non' : ''}"><td>${h(e)}</td><td>${h(LIB_VAL[v] || '—')}</td></tr>`; }).join('')}</table>
+  const sections = sectionsDe(x).map((s) => `<h3>${h(s.titre)}</h3><table class="tab-ctrl">${s.elements.map((e) => { const v = x.controles?.[s.cle]?.[e]; return `<tr class="${v === 'NON' ? 'non' : ''}"><td>${h(e + finDoc(x, s, e))}</td><td>${h(LIB_VAL[v] || '—')}</td></tr>`; }).join('')}</table>
     ${x.commentaires?.[s.cle] ? `<div class="note ${Object.values(x.controles?.[s.cle] || {}).includes('NON') ? 'bad' : 'info'}" style="font-weight:400">💬 ${h(x.commentaires[s.cle])}</div>` : ''}`).join('');
   const defauts = (x.defauts || []).map((d, k) => `<tr><td>${k + 1}</td><td>${h(d.defaut)}</td><td>${h(d.deja_present || '—')}</td><td>${h(d.action || '—')}</td></tr>`).join('');
   const m = ouvrirModale(`
