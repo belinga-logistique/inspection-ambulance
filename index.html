@@ -226,6 +226,23 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .tab-ctrl tr.non td{background:var(--rouge-c);color:var(--rouge-f);font-weight:700}
 .photos-det{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .photos-det figure{margin:0}
+.ph{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;border-radius:10px;overflow:hidden}
+.ph svg,.vue.pleine>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.vue .entourer{position:absolute;top:6px;left:6px;z-index:2;background:#fff;color:var(--nuit);border:0;border-radius:99px;min-height:34px;padding:4px 11px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 1px 5px rgba(0,0,0,.35)}
+#dessin{position:fixed;inset:0;z-index:70;background:#0b1420;color:#fff;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#dessin .tete{display:flex;align-items:center;gap:10px;padding:10px 14px}
+#dessin .tete b{flex:1;font-size:17px}
+#dessin .scene{flex:1;min-height:0;overflow:auto;display:flex;touch-action:pan-x pan-y}
+#dessin .toile{position:relative;margin:auto;flex:none}
+#dessin .toile img,#dessin .toile canvas{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
+#dessin canvas{touch-action:none;cursor:crosshair}
+#dessin .deplacer canvas{touch-action:auto;pointer-events:none}
+#dessin .pied{padding:10px 14px max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+#dessin .pied .ligne{gap:8px}
+#dessin .btn{min-height:46px;color:var(--texte)}
+#dessin .btn.prim,#dessin .btn.rouge{color:#fff}
+#dessin .aide{color:#cfdbe8;margin:0}
+.modif td{font-size:14px}
 .photos-det img{width:100%;height:120px;object-fit:cover;border-radius:10px;cursor:zoom-in;display:block}
 .photos-det figcaption{font-size:12px;color:var(--doux);margin-top:3px}
 .amb-carte{display:flex;gap:12px;align-items:center;border-top:1px solid var(--bord);padding:12px 0}
@@ -255,7 +272,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.9.0',
+  VERSION: '2.0.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -399,6 +416,89 @@ function choisirFichier(capture) {
     i.id = 'fichier-temp'; i.style.display = 'none';
     i.onchange = () => { const f = i.files && i.files[0]; i.remove(); ok(f || null); };
     document.body.appendChild(i); i.click();
+  });
+}
+
+/* =================================================================== 2.0 : stylet pour entourer les dommages
+   La photo d'origine n'est jamais modifiée : les traits (positions de 0 à 1) sont enregistrés à part et dessinés par-dessus. */
+const STYLETS = { amb: { c: '#e0201b', f: '#ffffff', qui: 'ambulancier' }, sup: { c: '#ffd400', f: '#1a1a1a', qui: 'coordinateur' } };
+const traitsDe = (m) => (Array.isArray(m) ? m : []).filter(Array.isArray).map((t2) => t2.map((q) => [Number(q?.[0]) || 0, Number(q?.[1]) || 0])).filter((t2) => t2.length);
+const estMarquee = (ph) => traitsDe(ph.marques_amb).length + traitsDe(ph.marques_sup).length > 0;
+function tracerMarques(g, w, hh, marques, stylet) {
+  g.lineCap = g.lineJoin = 'round'; const ep = Math.max(2.5, w * 0.008);
+  for (const tr of traitsDe(marques)) for (const [coul, larg] of [[stylet.f, ep * 1.7], [stylet.c, ep]]) {
+    g.strokeStyle = coul; g.lineWidth = larg; g.beginPath(); g.moveTo(tr[0][0] * w, tr[0][1] * hh);
+    if (tr.length === 1) g.lineTo(tr[0][0] * w + 0.1, tr[0][1] * hh);
+    for (let k = 1; k < tr.length; k++) { const [x1, y1] = tr[k - 1], [x2, y2] = tr[k]; g.quadraticCurveTo(x1 * w, y1 * hh, (x1 + x2) / 2 * w, (y1 + y2) / 2 * hh); }
+    g.lineTo(tr[tr.length - 1][0] * w, tr[tr.length - 1][1] * hh); g.stroke();
+  }
+}
+/** Affiche les traits sur une vignette (même cadrage que la photo recadrée). */
+function poserMarques(img, ph) {
+  const poser = () => {
+    img.parentElement.querySelector('svg')?.remove(); const w = img.naturalWidth, hh = img.naturalHeight; if (!w || !estMarquee(ph)) return;
+    const trait = (m, s) => traitsDe(m).map((tr) => { const pts = (tr.length > 1 ? tr : [tr[0], tr[0]]).map(([a, b]) => `${(a * w).toFixed(1)},${(b * hh).toFixed(1)}`).join(' ');
+      return `<polyline points="${pts}" stroke="${s.f}" stroke-width="${w * 0.022}"/><polyline points="${pts}" stroke="${s.c}" stroke-width="${w * 0.013}"/>`; }).join('');
+    img.insertAdjacentHTML('afterend', `<svg viewBox="0 0 ${w} ${hh}" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trait(ph.marques_amb, STYLETS.amb)}${trait(ph.marques_sup, STYLETS.sup)}</svg>`);
+  };
+  if (img.complete && img.naturalWidth) poser(); else img.addEventListener('load', poser, { once: true });
+}
+/** Photo avec ses traits, pour le PDF. */
+async function photoMarquee(ph) {
+  if (!estMarquee(ph)) return ph.image;
+  const img = new Image(); await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error('Photo illisible')); img.src = ph.image; });
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  tracerMarques(g, c.width, c.height, ph.marques_amb, STYLETS.amb); tracerMarques(g, c.width, c.height, ph.marques_sup, STYLETS.sup);
+  const d = c.toDataURL('image/jpeg', 0.85); c.width = c.height = 0; return d;
+}
+/** Photo en grand avec le stylet. role = 'amb' (rouge) ou 'sup' (jaune) : chacun n'efface que ses propres traits. */
+function ouvrirStylet(ph, role, enregistrer) {
+  document.getElementById('dessin')?.remove();
+  const cle = role === 'sup' ? 'marques_sup' : 'marques_amb', autre = role === 'sup' ? 'marques_amb' : 'marques_sup', sty = STYLETS[role], sty2 = STYLETS[role === 'sup' ? 'amb' : 'sup'];
+  let traits = traitsDe(ph[cle]), encours = null, change = false, zoom = 1;
+  const d = document.createElement('div'); d.id = 'dessin'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Entourer un dommage');
+  d.innerHTML = `<div class="tete"><b>${h(ph.vue)}</b><button type="button" class="btn petit" data-zoom2>🔍 Zoom</button><button type="button" class="btn petit" data-main hidden>✋ Déplacer</button><button type="button" class="fermer" style="color:#14263d" data-quitter aria-label="Fermer">×</button></div>
+    <div class="scene"><div class="toile"><img alt="${h(ph.vue)}" draggable="false"><canvas></canvas></div></div>
+    <div class="pied"><p class="aide">✏️ Entourez le dommage avec le doigt. ${traitsDe(ph[autre]).length ? `Les traits ${role === 'sup' ? 'rouges sont ceux de l’ambulancier' : 'jaunes sont ceux du coordinateur'}.` : ''}</p>
+      <div class="ligne"><button type="button" class="btn grand" data-annuler>↶ Annuler le trait</button><button type="button" class="btn grand" data-vider>Effacer mes traits</button></div>
+      <button type="button" class="btn prim bloc" data-ok>✓ Enregistrer</button></div>`;
+  document.body.appendChild(d);
+  const img = $('img', d), cv = $('canvas', d), scene = $('.scene', d), toile = $('.toile', d), bz = $('[data-zoom2]', d), bm = $('[data-main]', d), bq = $('[data-quitter]', d), ok = $('[data-ok]', d);
+  const boutons = () => { $('[data-annuler]', d).disabled = $('[data-vider]', d).disabled = !traits.length; ok.disabled = !change; };
+  const dessiner = () => { const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); tracerMarques(g, cv.width, cv.height, ph[autre], sty2); tracerMarques(g, cv.width, cv.height, encours ? [...traits, encours] : traits, sty); };
+  const caler = () => {
+    if (!img.naturalWidth || !d.isConnected) return; const k = Math.min(scene.clientWidth / img.naturalWidth, scene.clientHeight / img.naturalHeight) * zoom;
+    const w = Math.max(1, img.naturalWidth * k), hh = Math.max(1, img.naturalHeight * k), px = Math.min(window.devicePixelRatio || 1, zoom > 1 ? 1 : 2);
+    toile.style.width = w + 'px'; toile.style.height = hh + 'px'; cv.width = Math.round(w * px); cv.height = Math.round(hh * px); dessiner();
+  };
+  const fermer = () => { window.removeEventListener('resize', caler); window.removeEventListener('hashchange', fermer); d.remove(); };
+  img.onload = caler; img.onerror = () => { toast('Photo illisible', 'bad'); fermer(); }; img.src = ph.image; window.addEventListener('resize', caler); window.addEventListener('hashchange', fermer);
+  const pos = (e) => { const b = cv.getBoundingClientRect(); const u = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4; return [u((e.clientX - b.left) / b.width), u((e.clientY - b.top) / b.height)]; };
+  let doigt = null;
+  cv.addEventListener('pointerdown', (e) => { if (doigt !== null) return; if (traits.length >= 80 || JSON.stringify(traits).length > 100000) { toast('Maximum de traits atteint sur cette photo.', 'bad'); return; } e.preventDefault(); doigt = e.pointerId; cv.setPointerCapture?.(e.pointerId); encours = [pos(e)]; dessiner(); });
+  cv.addEventListener('pointermove', (e) => { if (e.pointerId !== doigt || !encours) return; e.preventDefault(); const q = pos(e), q0 = encours[encours.length - 1];
+    if (Math.hypot(q[0] - q0[0], q[1] - q0[1]) < 0.004 || encours.length > 400) return; encours.push(q); dessiner(); });
+  const fin = (e) => { if (e.pointerId !== doigt) return; doigt = null; if (encours && encours.length > 1) { traits.push(encours); change = true; } encours = null; dessiner(); boutons(); };
+  cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin);
+  const modeMain = (oui) => { toile.classList.toggle('deplacer', oui); bm.textContent = oui ? '✏️ Dessiner' : '✋ Déplacer'; };
+  bz.onclick = () => { zoom = zoom >= 3 ? 1 : zoom + 1; bz.textContent = zoom === 1 ? '🔍 Zoom' : `🔍 ×${zoom}`; bm.hidden = zoom === 1; modeMain(zoom > 1); const rx = scene.scrollLeft, ry = scene.scrollTop; caler(); scene.scrollTo(zoom === 2 ? (scene.scrollWidth - scene.clientWidth) / 2 : rx * 1.5, zoom === 2 ? (scene.scrollHeight - scene.clientHeight) / 2 : ry * 1.5); };
+  bm.onclick = () => modeMain(!toile.classList.contains('deplacer'));
+  $('[data-annuler]', d).onclick = () => { traits.pop(); change = true; dessiner(); boutons(); };
+  $('[data-vider]', d).onclick = () => { traits = []; change = true; dessiner(); boutons(); };
+  bq.onclick = () => { if (!change || bq.dataset.sur) return fermer(); bq.dataset.sur = '1'; toast('Traits non enregistrés : touchez encore × pour quitter, ou « Enregistrer ».', 'bad'); setTimeout(() => { delete bq.dataset.sur; }, 5000); };
+  ok.onclick = async () => {
+    ok.disabled = true; ok.textContent = '⏳ Enregistrement…';
+    try { await enregistrer(traits); ph[cle] = traits; toast('Photo annotée ✓', 'ok', 2500); fermer(); }
+    catch (x) { toast(x.horsLigne ? 'Pas de réseau : vos traits ne sont pas encore enregistrés. Réessayez.' : x.message, 'bad'); ok.disabled = false; ok.textContent = '✓ Enregistrer'; }
+  };
+  boutons();
+}
+/** Grille de photos : toucher une photo l'ouvre en grand avec le stylet. Aucune suppression possible. */
+const htmlPhotos = (photos) => `<div class="photos-det">${(photos || []).map((q, k) => `<figure><button type="button" class="ph" data-photo="${k}" aria-label="Ouvrir ${h(q.vue)}"><img src="${h(q.image)}" alt="${h(q.vue)}"></button><figcaption>${h(q.vue)} <span data-etat></span></figcaption></figure>`).join('') || '<p class="doux">Aucune photo.</p>'}</div>`;
+function brancherPhotos(z, photos, role, envoyer, apres) {
+  $$('[data-photo]', z).forEach((b) => {
+    const ph = photos[+b.dataset.photo], maj = () => { poserMarques($('img', b), ph); b.parentElement.querySelector('[data-etat]').textContent = estMarquee(ph) ? '· ✏️ entouré' : ''; };
+    maj(); b.onclick = () => ouvrirStylet(ph, role, async (m) => { await envoyer(ph.vue, m); setTimeout(() => { maj(); apres?.(); }, 0); });
   });
 }
 
@@ -627,9 +727,25 @@ function dessinerHistorique() {
       <div class="doux petit">${fDate(x.date_inspection)} ${h(x.heure || '')} · ${h(x.type_inspection || '')} · ${x.km != null ? h(x.km) + ' km' : ''}</div>
       <div class="compte" style="margin-top:4px"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule || '')}</span>
       ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Tout conforme</span>'} ${suivi}</div>
-      ${x.suivi_note ? `<div class="petit" style="margin-top:4px">💬 ${h(x.suivi_note)}</div>` : ''}</div>
+      ${x.suivi_note ? `<div class="petit" style="margin-top:4px">💬 ${h(x.suivi_note)}</div>` : ''}
+      ${x.modifie_le ? `<div class="petit doux" style="margin-top:4px">✏️ Corrigée par la supervision le ${fDH(x.modifie_le)}</div>` : ''}
+      ${x.statut === 'envoyee' && x.nb_photos ? `<button type="button" class="btn petit" data-mes-photos="${h(x.id)}" style="margin-top:8px">📷 Voir et entourer les photos</button>` : ''}</div>
       <div>${envoi}</div></li>`;
   }).join('');
+  $$('[data-mes-photos]', ul).forEach((b) => b.onclick = () => ouvrirMesPhotos(b.dataset.mesPhotos));
+}
+
+/** 2.0 : après l'envoi, l'ambulancier peut encore entourer un dommage sur ses photos (rien d'autre). */
+async function ouvrirMesPhotos(id) {
+  const x = S.historique.find((q) => q.id === id) || {};
+  ouvrirModale('<p class="doux">Chargement des photos…</p>', true);
+  let photos;
+  try { photos = await rpc('insp_mes_photos', { p_jeton: S.session.jeton, p_inspection_id: id }); }
+  catch (e) { if (e.session) { fermerModale(); return deconnexionLocale('Session terminée : reconnectez-vous.'); } ouvrirModale(`<div class="erreurs">${h(e.horsLigne ? 'Pas de réseau : réessayez quand vous êtes connecté.' : e.message)}</div><button class="btn" data-fermer>Fermer</button>`); return; }
+  const m = ouvrirModale(`<div class="entete"><h2>Photos · ${h(x.code_ambulance || '')} ${h(x.immatriculation || '')}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+    <p class="doux" style="margin-top:0">${fDate(x.date_inspection)} · Touchez une photo pour entourer un dommage avec le doigt. La photo d’origine est conservée.</p>${htmlPhotos(photos)}
+    <button class="btn bloc" data-fermer style="margin-top:14px">Fermer</button>`, true);
+  brancherPhotos(m, photos, 'amb', (vue, marques) => rpc('insp_annoter_photo', { p_jeton: S.session.jeton, p_inspection_id: id, p_vue: vue, p_marques: marques }));
 }
 
 /* =================================================================== Inspection (assistant en 8 étapes) */
@@ -789,10 +905,10 @@ function contenuEtape(i) {
       <span class="aide" style="font-weight:400">Vous signerez avec le doigt à la dernière étape. Les signatures confirment l’inspection et les observations signalées. Elles n’attribuent pas automatiquement la responsabilité des défauts préexistants.</span></span></label>`;
   }
   if (i === SECTIONS.length + 2) {
-    const leg = `Joindre les photographies de l’état du véhicule. Décrire tout changement ou dommage.`;
+    const leg = `Joindre les photographies de l’état du véhicule. Décrire tout changement ou dommage. Touchez « ✏️ Entourer » pour marquer un dommage sur la photo.`;
     return `<p class="doux" style="margin-top:0">${leg}</p>${resumeDerniere(B)}
     ${VUES.map((paire) => `<div class="vues">${paire.map((v) => `<div class="vue${B.photos[v] ? ' pleine' : ''}" data-vue="${h(v)}" role="button" tabindex="0">
-        ${B.photos[v] ? `<img data-vignette="${h(v)}" alt=""><button type="button" class="retirer" data-retirer="${h(v)}" aria-label="Retirer">×</button><b>${h(v)} ✓</b>` : `<span style="font-size:28px">📷</span><b>${h(v)}</b><span class="petit doux">Prendre la photo</span>`}
+        ${B.photos[v] ? `<img data-vignette="${h(v)}" alt=""><button type="button" class="entourer" data-entourer="${h(v)}">✏️ Entourer</button><button type="button" class="retirer" data-retirer="${h(v)}" aria-label="Retirer">×</button><b>${h(v)} ✓</b>` : `<span style="font-size:28px">📷</span><b>${h(v)}</b><span class="petit doux">Prendre la photo</span>`}
       </div>`).join('')}</div>
       <label class="champ"><span>Commentaires – ${h(paire[0])} / ${h(paire[1])}</span><textarea data-photo-comm="${h(paire.join(' / '))}" style="min-height:60px">${h(B.photos_commentaires[paire.join(' / ')] || '')}</textarea></label>`).join('')}
     <div class="champ" id="c-comparaison"><span style="display:block;font-weight:600;margin-bottom:6px">Comparaison avec l’état précédent <em style="color:var(--rouge);font-style:normal">*</em></span>${choixHtml('comparaison', COMPARAISONS, B.comparaison)}</div>`;
@@ -902,19 +1018,24 @@ function brancherEtape(i) {
   };
   $$('[data-photo-comm]', z).forEach((t) => t.addEventListener('input', () => { B.photos_commentaires[t.dataset.photoComm] = t.value; sauverBrouillon(); }));
   $$('[data-vue]', z).forEach((d) => d.onclick = async (e) => {
-    if (e.target.closest('[data-retirer]')) return;
+    if (e.target.closest('[data-retirer], [data-entourer]')) return;
     const vue = d.dataset.vue; const f = await choisirFichier('environment'); if (!f) return;
     try {
       const legende = `${fDH(new Date().toISOString())} · ${immatDe(B) || ''} · ${vue}`;
       const img = await photoVehicule(f, legende);
-      await idb.set(`photo:${B.id}:${vue}`, img); S.vignettes[vue] = img; B.photos[vue] = true; sauverBrouillon(); reafficher();
+      await idb.set(`photo:${B.id}:${vue}`, img); S.vignettes[vue] = img; B.photos[vue] = true; if (B.marques) delete B.marques[vue]; sauverBrouillon(); reafficher();
     } catch (x) { toast(x.message || 'Photo impossible', 'bad'); }
   });
   $$('[data-retirer]', z).forEach((b) => b.onclick = async () => {
-    const vue = b.dataset.retirer; await idb.del(`photo:${B.id}:${vue}`); delete B.photos[vue]; delete S.vignettes[vue]; sauverBrouillon(); reafficher();
+    const vue = b.dataset.retirer; await idb.del(`photo:${B.id}:${vue}`); delete B.photos[vue]; delete S.vignettes[vue]; if (B.marques) delete B.marques[vue]; sauverBrouillon(); reafficher();
   });
   $$('[data-vignette]', z).forEach(async (img) => {
     const vue = img.dataset.vignette; img.src = S.vignettes[vue] || (S.vignettes[vue] = await idb.get(`photo:${B.id}:${vue}`)) || '';
+    poserMarques(img, { marques_amb: B.marques?.[vue] });
+  });
+  $$('[data-entourer]', z).forEach((b) => b.onclick = async () => {
+    const vue = b.dataset.entourer, image = S.vignettes[vue] || await idb.get(`photo:${B.id}:${vue}`); if (!image) return toast('Photo introuvable : reprenez-la.', 'bad');
+    ouvrirStylet({ vue, image, marques_amb: B.marques?.[vue] }, 'amb', async (m) => { (B.marques ||= {})[vue] = m; sauverBrouillon(); setTimeout(reafficher, 0); });
   });
 }
 
@@ -969,7 +1090,7 @@ async function envoyerInspection() {
     saisi_le: new Date().toISOString(),
   };
   try {
-    await idb.set('envoi:' + B.id, { data, ajoute_le: new Date().toISOString() });
+    await idb.set('envoi:' + B.id, { data, marques: B.marques || {}, ajoute_le: new Date().toISOString() });
   } catch (x) { toast('Impossible d’enregistrer sur le téléphone : ' + x.message, 'bad'); btn.disabled = false; btn.textContent = '✓ Envoyer l’inspection'; return; }
   majHisto(B.id, { statut: 'en_attente', immatriculation: data.immatriculation, code_ambulance: data.code_ambulance, date_inspection: data.date_inspection,
     heure: data.heure, type_inspection: data.type_inspection, km: data.km, etat_vehicule: data.etat_vehicule, nb_non: nbNon(B), defauts: data.defauts });
@@ -993,7 +1114,8 @@ async function synchroniser() {
         await rpc('insp_soumettre', { p_jeton: S.session.jeton, p_data: e.data });
         for (const pk of await idb.cles(`photo:${id}:`)) {
           const vue = pk.slice(`photo:${id}:`.length);
-          try { await rpc('insp_ajouter_photo', { p_jeton: S.session.jeton, p_inspection_id: id, p_vue: vue, p_image: await idb.get(pk) }); }
+          try { await rpc('insp_ajouter_photo', { p_jeton: S.session.jeton, p_inspection_id: id, p_vue: vue, p_image: await idb.get(pk) });
+            if (e.marques?.[vue]?.length) await rpc('insp_annoter_photo', { p_jeton: S.session.jeton, p_inspection_id: id, p_vue: vue, p_marques: e.marques[vue] }); }
           catch (x) { if (x.horsLigne || x.session) throw x; toast(`Photo « ${vue} » refusée : ${x.message}`, 'bad'); }
           await idb.del(pk);
         }
@@ -1431,6 +1553,11 @@ async function creerPdf(x, a) {
     y += 26; style(8.5, false, DOUX); doc.text(pdfTxt(`${x.nom_chauffeur || ''} · signé le ${fDH(x.signe_le)}`), G + 62, y + 2); y += 5;
   } else champ('Signature du chauffeur', 'Non signée (envoyée avant la signature numérique)');
 
+  if ((x.modifications || []).length) {
+    titre('Corrections après l’envoi', 20);
+    x.modifications.forEach((q) => { ligne([{ t: `${fDH(q.le)} · ${q.par || ''}${q.motif ? ' · Motif : ' + q.motif : ''}`, l: L, gras: true }], [255, 243, 194]);
+      (q.changements || []).forEach((c) => ligne([{ t: c.champ, l: 62 }, { t: 'Avant : ' + valModif(c.avant), l: 58, coul: DOUX }, { t: 'Après : ' + valModif(c.apres), l: L - 120, gras: true }])); });
+  }
   const photos = x.photos || [];
   titre(`Annexe – Photographies (${photos.length})`, photos.length ? 62 : 14);
   Object.entries(x.photos_commentaires || {}).filter(([, v]) => v).forEach(([k, v]) => ligne([{ t: `${k} : ${v}`, l: L }]));
@@ -1441,9 +1568,9 @@ async function creerPdf(x, a) {
     for (let c = 0; c < 2 && photos[i + c]; c++) {
       const p = photos[i + c], px = G + c * (LP + 6);
       doc.setFillColor(243, 246, 249); doc.rect(px, y, LP, HP, 'F');
-      try { const s = await pdfImage(p.image); const d = doc.getImageProperties(s); const k = Math.min(LP / d.width, HP / d.height); const w = d.width * k, hh = d.height * k; doc.addImage(s, 'JPEG', px + (LP - w) / 2, y + (HP - hh) / 2, w, hh, undefined, 'FAST'); }
+      try { const s = await pdfImage(await photoMarquee(p)); const d = doc.getImageProperties(s); const k = Math.min(LP / d.width, HP / d.height); const w = d.width * k, hh = d.height * k; doc.addImage(s, 'JPEG', px + (LP - w) / 2, y + (HP - hh) / 2, w, hh, undefined, 'FAST'); }
       catch { style(9, false, ROUGE); doc.text('Photo illisible', px + LP / 2, y + HP / 2, { align: 'center' }); }
-      style(9, true); doc.text(pdfTxt(p.vue), px, y + HP + 4.5);
+      style(9, true); doc.text(pdfTxt(p.vue + (estMarquee(p) ? ' (dommage entouré)' : '')), px, y + HP + 4.5);
     }
     y += HP + 7;
     await new Promise((ok) => setTimeout(ok, 0));   // laisse respirer le téléphone entre deux rangées
@@ -1568,6 +1695,77 @@ function boutonsPdf(bt, bp, fabriquer) {
   bp.onclick = () => lancer(bp, (f) => navigator.share({ files: [f], title: f.name }));
 }
 
+/* ---------- 2.0 : corrections par le coordinateur (écritures seulement, avec historique) ---------- */
+const valModif = (v) => (v == null || v === '' ? '(vide)' : v === 'SO' ? 'S.O.' : String(v));
+const htmlModifs = (x) => (!(x.modifications || []).length ? '' : `<details class="note warn"><summary style="cursor:pointer;font-weight:700">✏️ Corrigée après l’envoi, le ${fDH(x.modifications[0].le)} par ${h(x.modifications[0].par || 'la supervision')}</summary>
+  ${x.modifications.map((q) => `<div style="margin-top:10px"><b>${fDH(q.le)} · ${h(q.par || '')}</b>${q.motif ? `<br>Motif : ${h(q.motif)}` : ''}<table class="tab-ctrl modif"><tr><td><b>Élément</b></td><td><b>Avant</b></td><td><b>Après</b></td></tr>${(q.changements || []).map((c) => `<tr><td>${h(c.champ)}</td><td>${h(valModif(c.avant))}</td><td><b>${h(valModif(c.apres))}</b></td></tr>`).join('')}</table></div>`).join('')}</details>`);
+function modifierInspection(x) {
+  const E = { controles: JSON.parse(JSON.stringify(x.controles || {})), defauts: (x.defauts || []).map((q) => ({ defaut: q.defaut || '', deja_present: q.deja_present || '', action: q.action || '' })) };
+  const ambs = SUP.ref?.ambulances || [], connue = ambs.some((q) => q.id === x.ambulance_id);
+  const liste = (id, vals, actuel) => { const v = [...new Set([...vals, actuel].filter(Boolean))]; return `<select id="${id}">${actuel ? '' : '<option value="">— Choisir —</option>'}${v.map((q) => `<option ${q === actuel ? 'selected' : ''}>${h(q)}</option>`).join('')}</select>`; };
+  const texte = (id, lib, v, plus = 'type="text" maxlength="200"') => `<label class="champ"><span>${lib}</span><input ${plus} id="${id}" value="${h(v ?? '')}"></label>`;
+  const m = ouvrirModale(`<div class="entete"><h2>Modifier · ${h(x.code_ambulance || '')} ${h(x.immatriculation)}</h2><button class="fermer" id="me-x" aria-label="Fermer">×</button></div>
+    <div class="note info">Vous corrigez les écritures. Les photos et la signature ne changent pas, et chaque correction est gardée dans l’historique avec votre nom.</div>
+    <h3>Informations générales</h3>
+    <label class="champ"><span>Ambulance</span><select id="me-amb">${connue ? '' : `<option value="">${h(x.code_ambulance || '')} ${h(x.immatriculation)}</option>`}${ambs.map((q) => `<option value="${h(q.id)}" ${q.id === x.ambulance_id ? 'selected' : ''}>${h(q.code || '')} — ${h(q.immatriculation || '')}</option>`).join('')}</select></label>
+    <div class="grille2"><label class="champ"><span>Site</span>${liste('me-site', SUP.ref?.sites || [], x.site)}</label><label class="champ"><span>Type d’inspection</span>${liste('me-type', TYPES.slice(0, 2), x.type_inspection)}</label>
+      ${texte('me-date', 'Date', x.date_inspection, `type="date" max="${aujourdhui()}"`)}${texte('me-heure', 'Heure', x.heure, 'type="time"')}
+      ${texte('me-km', 'Kilométrage (km)', x.km, 'type="text" inputmode="numeric" maxlength="7"')}<label class="champ"><span>Carburant</span>${liste('me-carb', CARBURANTS, x.carburant)}</label></div>
+    ${texte('me-chauf', 'Chauffeur', x.chauffeur)}
+    ${SECTIONS.map((s) => `<h3>${h(s.titre)}</h3>${s.elements.map((e, k) => { const v = E.controles[s.cle]?.[e]; return `<div class="ctrl${v === 'NON' ? ' non' : ''}"><div class="lib">${h(e)}</div><div class="btns">${['OK', 'NON', 'SO'].map((q) => `<button type="button" data-me="${s.cle}" data-i="${k}" data-val="${q}" class="${v === q ? 'sel' : ''}">${LIB_VAL[q]}</button>`).join('')}</div></div>`; }).join('')}
+      <label class="champ" style="margin-top:12px"><span>Commentaires / défauts</span><textarea data-me-comm="${s.cle}" placeholder="Décrire chaque élément coché « NON »">${h(x.commentaires?.[s.cle] || '')}</textarea></label>`).join('')}
+    <h3>Défauts (3 au maximum)</h3><div id="me-defauts"></div>
+    <h3>Remise du véhicule</h3>
+    <label class="champ"><span>État déclaré du véhicule</span>${liste('me-etat', ETATS.map((q) => q[0]), x.etat_vehicule)}</label>
+    ${texte('me-nomc', 'Nom du chauffeur', x.nom_chauffeur)}${texte('me-rep', 'Nom du représentant médical', x.nom_representant)}
+    <label class="champ"><span>Comparaison avec l’état précédent</span>${liste('me-comp', COMPARAISONS, x.comparaison)}</label>
+    <h3>Photos</h3><p class="petit doux" style="margin-top:0">Touchez une photo pour entourer un dommage. Elles ne peuvent pas être supprimées.</p>${htmlPhotos(x.photos)}
+    ${VUES.map((q) => q.join(' / ')).map((k) => `<label class="champ" style="margin-top:12px"><span>Commentaires – ${h(k)}</span><textarea data-me-photo="${h(k)}" style="min-height:56px">${h(x.photos_commentaires?.[k] || '')}</textarea></label>`).join('')}
+    ${texte('me-motif', 'Motif de la correction (facultatif)', '', 'type="text" maxlength="300" placeholder="Ex. : oubli de l’ambulancier"')}
+    <div class="erreurs" id="me-err"></div>
+    <div class="ligne"><button class="btn grand" id="me-annuler">Annuler</button><button class="btn prim grand" id="me-ok">✓ Enregistrer</button></div>`, true);
+  m.onclick = null; m.scrollTop = 0;   // un toucher à côté ne doit pas faire perdre la saisie
+  let touche = false; m.firstElementChild.addEventListener('input', () => { touche = true; });
+  const quitter = (b) => () => { if (!touche || b.dataset.sur) return ouvrirDetail(x.id); b.dataset.sur = '1'; toast('Corrections non enregistrées : touchez encore pour quitter.', 'bad'); setTimeout(() => { delete b.dataset.sur; }, 5000); };
+  $('#me-x').onclick = quitter($('#me-x')); $('#me-annuler').onclick = quitter($('#me-annuler'));
+  $('#me-km').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+  $$('[data-me]', m).forEach((b) => b.onclick = () => {
+    const s = SECTIONS.find((q) => q.cle === b.dataset.me); (E.controles[s.cle] ||= {})[s.elements[+b.dataset.i]] = b.dataset.val; touche = true;
+    const l = b.closest('.ctrl'); $$('button', l).forEach((q) => q.classList.toggle('sel', q === b)); l.classList.toggle('non', b.dataset.val === 'NON');
+  });
+  const dessinerDefauts = () => {
+    const z = $('#me-defauts');
+    z.innerHTML = E.defauts.map((q, k) => `<div class="defaut"><div class="ligne"><b class="grand">Défaut n° ${k + 1}</b><button type="button" class="btn lien petit" data-ret="${k}">Retirer</button></div>
+      <label class="champ"><span>Défaut / emplacement</span><input type="text" maxlength="300" data-d="${k}" data-p="defaut" value="${h(q.defaut)}"></label>
+      <label class="champ"><span>Déjà présent au début ?</span><select data-d="${k}" data-p="deja_present">${['', 'Oui', 'Non'].map((v) => `<option value="${v}" ${v === q.deja_present ? 'selected' : ''}>${v || '—'}</option>`).join('')}</select></label>
+      <label class="champ" style="margin-bottom:0"><span>Action / personne informée</span><input type="text" maxlength="300" data-d="${k}" data-p="action" value="${h(q.action)}"></label></div>`).join('')
+      + (E.defauts.length < 3 ? '<button type="button" class="btn bloc" id="me-plus" style="margin-bottom:14px">＋ Ajouter un défaut</button>' : '');
+    $$('[data-d]', z).forEach((q) => q.addEventListener('input', () => { E.defauts[+q.dataset.d][q.dataset.p] = q.value; }));
+    $$('[data-ret]', z).forEach((q) => q.onclick = () => { E.defauts.splice(+q.dataset.ret, 1); touche = true; dessinerDefauts(); });
+    if ($('#me-plus')) $('#me-plus').onclick = () => { E.defauts.push({ defaut: '', deja_present: '', action: '' }); dessinerDefauts(); };
+  };
+  dessinerDefauts();
+  brancherPhotos(m, x.photos || [], 'sup', (vue, marques) => supRpc('insp_sup_annoter_photo', { p_inspection_id: x.id, p_vue: vue, p_marques: marques }));
+  $('#me-ok').onclick = async () => {
+    const v = (id) => $(id).value.trim(), textes = (attr) => Object.fromEntries($$(`[${attr}]`, m).map((q) => [q.getAttribute(attr), q.value.trim()]).filter(([, q]) => q));
+    const data = { ambulance_id: v('#me-amb') || null, immatriculation: x.immatriculation, site: v('#me-site'), type_inspection: v('#me-type'), date_inspection: v('#me-date'), heure: v('#me-heure'), km: v('#me-km'), carburant: v('#me-carb'),
+      chauffeur: v('#me-chauf'), controles: E.controles, commentaires: textes('data-me-comm'), photos_commentaires: textes('data-me-photo'), etat_vehicule: v('#me-etat'), nom_chauffeur: v('#me-nomc'), nom_representant: v('#me-rep'), comparaison: v('#me-comp'),
+      defauts: E.defauts.filter((q) => q.defaut.trim()).map((q) => ({ defaut: q.defaut.trim(), deja_present: q.deja_present, action: q.action.trim() })) };
+    const err = [], sansTexte = SECTIONS.filter((s) => Object.values(E.controles[s.cle] || {}).includes('NON') && !data.commentaires[s.cle]);
+    if (!data.date_inspection || !data.heure) err.push('Indiquez la date et l’heure.');
+    if (!/^\d+$/.test(data.km)) err.push('Indiquez le kilométrage (chiffres uniquement).');
+    if (!data.chauffeur || !data.nom_chauffeur || !data.nom_representant) err.push('Les noms du chauffeur et du représentant médical sont obligatoires.');
+    if (sansTexte.length) err.push('Décrivez les éléments « NON » dans les commentaires : ' + sansTexte.map((s) => s.titre).join(', ') + '.');
+    if (E.defauts.some((q) => !q.defaut.trim() && (q.action.trim() || q.deja_present))) err.push('Décrivez chaque défaut ou retirez la fiche vide.');
+    $('#me-err').innerHTML = err.map(h).join('<br>'); if (err.length) return;
+    const b = $('#me-ok'); b.disabled = true; b.textContent = '⏳ Enregistrement…';
+    try {
+      const rep = await supRpc('insp_sup_modifier', { p_id: x.id, p_version: x.nb_modifs || 0, p_data: data, p_motif: v('#me-motif') || null });
+      toast(rep.changements ? `Inspection corrigée ✓ (${rep.changements} changement${rep.changements > 1 ? 's' : ''})` : 'Aucun changement à enregistrer.', 'ok'); chargerSup(); ouvrirDetail(x.id);
+    } catch (e) { $('#me-err').textContent = e.horsLigne ? 'Pas de réseau : rien n’a été enregistré. Réessayez.' : e.message; b.disabled = false; b.textContent = '✓ Enregistrer'; }
+  };
+}
+
 async function ouvrirDetail(id) {
   ouvrirModale('<p class="doux">Chargement…</p>', true);
   let x;
@@ -1583,6 +1781,8 @@ async function ouvrirDetail(id) {
       <div class="grand"><b>${h(nomComplet(a))}</b> · <a href="tel:${h(a.telephone)}">${h(fTel(a.telephone))}</a><br>
       <span class="doux petit">Envoyée le ${fDH(x.soumis_le)}${x.latitude ? ` · <a href="https://www.openstreetmap.org/?mlat=${x.latitude}&mlon=${x.longitude}#map=16/${x.latitude}/${x.longitude}" target="_blank" rel="noopener">📍 position (± ${h(x.precision_m)} m)</a>` : ''}</span></div>
       <span class="etiq e-${classeEtat(x.etat_vehicule)}" style="font-size:15px">${h(x.etat_vehicule)}</span></div>
+    <button class="btn bloc no-print" id="btn-modifier" style="margin-bottom:12px">✏️ Modifier l’inspection</button>
+    ${htmlModifs(x)}
     <div class="grille2">
       <dl class="recap" style="margin:0"><dt>Site</dt><dd>${h(x.site)}</dd><dt>Chauffeur</dt><dd>${h(x.chauffeur)}</dd><dt>Date et heure</dt><dd>${fDate(x.date_inspection)} à ${h(x.heure)}</dd></dl>
       <dl class="recap" style="margin:0"><dt>Kilométrage</dt><dd>${h(x.km)} km</dd><dt>Carburant</dt><dd>${h(x.carburant)}</dd><dt>Non-conformités</dt><dd>${x.nb_non ? `<b style="color:var(--rouge)">${x.nb_non} élément(s) NON</b>` : 'Aucune'}</dd></dl>
@@ -1596,7 +1796,7 @@ async function ouvrirDetail(id) {
       <dt>Comparaison avec l’état précédent</dt><dd>${h(x.comparaison)}</dd></dl>
     <h3>Annexe – Photographies (${(x.photos || []).length})</h3>
     ${Object.entries(x.photos_commentaires || {}).map(([k, v]) => `<p class="petit"><b>${h(k)} :</b> ${h(v)}</p>`).join('')}
-    <div class="photos-det">${(x.photos || []).map((p) => `<figure><img src="${h(p.image)}" alt="${h(p.vue)}" data-zoom><figcaption>${h(p.vue)}</figcaption></figure>`).join('') || '<p class="doux">Aucune photo.</p>'}</div>
+    ${(x.photos || []).length ? '<p class="petit doux no-print">Touchez une photo pour l’agrandir ou entourer un dommage.</p>' : ''}${htmlPhotos(x.photos)}
     <div class="carte no-print" style="margin-top:16px;background:var(--fond)"><h3 style="margin-top:0">Suivi par la supervision</h3>
       ${x.suivi_le ? `<p class="petit doux" style="margin-top:0">Dernier suivi : ${h(x.suivi === 'traite' ? 'traitée' : x.suivi === 'vu' ? 'vue' : 'à voir')} par ${h(x.suivi_par_nom || '')} le ${fDH(x.suivi_le)}</p>` : ''}
       <label class="champ"><span>Note (visible par l’ambulancier)</span><textarea id="suivi-note" placeholder="Ex. : rétroviseur commandé, garage prévenu">${h(x.suivi_note || '')}</textarea></label>
@@ -1610,7 +1810,9 @@ async function ouvrirDetail(id) {
   // Impression directe : ordinateur seulement (sur téléphone, l'aperçu d'impression fait redémarrer la page).
   $('#btn-imprimer').hidden = !matchMedia('(hover:hover) and (pointer:fine)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
   $('#btn-imprimer').onclick = () => window.print();
-  $$('[data-zoom]', m).forEach((img) => img.onclick = () => window.open('', '_blank')?.document.write(`<title>${h(img.alt)}</title><img src="${img.src}" style="max-width:100%">`));
+  const refaire = () => brancherPdf(m, x, a);   // le PDF déjà préparé n'a pas les nouveaux traits
+  brancherPhotos(m, x.photos || [], 'sup', (vue, marques) => supRpc('insp_sup_annoter_photo', { p_inspection_id: x.id, p_vue: vue, p_marques: marques }), refaire);
+  $('#btn-modifier', m).onclick = () => modifierInspection(x);
   if (x.suivi === 'a_voir') supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: 'vu', p_note: x.suivi_note }).then(planifierRecharge).catch(() => {});
 }
 
@@ -1677,7 +1879,7 @@ function dessinerListeArchives() {
   if (!ARCH.ouverts && mois.size) ARCH.ouverts = new Set([[...mois.keys()][0]]);
   const ligne = (x) => `<li data-ouvrir="${h(x.id)}" role="button" tabindex="0"><img src="${h(ambulancier(x.ambulancier_id).photo || 'icone-192.png')}" alt="">
       <div class="corps"><b>${h(auteurInspection(x))}</b>
-      <div class="petit">${h(x.type_inspection)} · ${h(x.heure)}</div><div class="petit doux">${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.site)} · ${h(x.km)} km · ${x.nb_photos || 0} photo${s(x.nb_photos)}</div></div>
+      <div class="petit">${h(x.type_inspection)} · ${h(x.heure)}${x.nb_modifs ? ' · ✏️ corrigée' : ''}</div><div class="petit doux">${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.site)} · ${h(x.km)} km · ${x.nb_photos || 0} photo${s(x.nb_photos)}</div></div>
       <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'}</div></li>`;
   const contenuMois = (liste) => {
     const parJour = new Map(); liste.forEach((x) => { if (!parJour.has(x.date_inspection)) parJour.set(x.date_inspection, []); parJour.get(x.date_inspection).push(x); });
