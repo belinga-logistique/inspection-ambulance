@@ -257,8 +257,122 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
   .photos-det img{height:160px}
 }
 </style>
+<!-- 2.1 : mise en scène « prompt n° 4 » (celle de la vidéo Invest Gabon), avec les couleurs d'origine de l'application.
+     Pour revenir à l'ancien dessin : retirer ce bloc <style id="mise-en-scene">. -->
+<style id="mise-en-scene">
+@font-face{font-family:"Space Grotesk";src:url("polices/space-grotesk-latin-500-normal.woff2") format("woff2");font-weight:200 599;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url("polices/space-grotesk-latin-700-normal.woff2") format("woff2");font-weight:600 900;font-display:swap}
+@media screen{
+:root{--police:"Space Grotesk","Segoe UI",system-ui,sans-serif;--ombre:none;--r:26px}
+h1,h2,h3{letter-spacing:-.03em;line-height:1.08;font-weight:700}
+h1{font-size:32px}h2{font-size:24px}h3{font-size:20px;margin-top:22px}
+/* barre du haut */
+#haut{min-height:64px}
+#haut .titre b{font-size:19px;letter-spacing:-.02em}
+#haut .logo{width:40px;height:40px;border-radius:13px}
+.pastille{background:var(--nuit-2);padding:7px 12px}
+/* cartes : aplats, sans ombre ni contour */
+.carte,.kpi{border:0;box-shadow:none}
+.carte{padding:20px}
+/* boutons */
+.btn{border-radius:20px;min-height:54px;border-width:2px}
+.btn.petit{border-radius:16px;min-height:42px}
+.btn.enorme{border-radius:26px;min-height:72px;font-size:21px;letter-spacing:-.02em}
+.btn:active{transform:scale(.96)}
+.btn,.choix button,.ctrl .btns button,.kpi,.onglets button,.vh{transition:transform .15s,background-color .2s,border-color .2s}
+input[type=text],input[type=tel],input[type=password],input[type=date],input[type=time],input[type=email],input[type=number],input[type=search],select,textarea{border-radius:16px;border:2px solid #c6d2df;background:#f7f9fc}
+input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);background:#fff}
+.erreurs,.note{border-radius:20px;border:0;padding:14px 18px}
+.etiq{padding:5px 12px;font-size:13px}
+.choix button,.ctrl .btns button{border-radius:18px;border-width:2px;min-height:54px}
+.choix button.actif,.ctrl .btns button.sel{transform:scale(1.02)}
+.choix-site .opt{border-radius:20px;border-width:2px;padding:15px 16px}
+.defaut,.encours,.vue,.signature{border-radius:22px}
+.vue{min-height:150px}
+/* accueil de l'ambulancier : scène bleu nuit, grand bonjour, ambulance sur le bouton */
+.profil-carte{background:var(--nuit) url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 390 220%22%3E%3Cg fill=%22%2317324d%22%3E%3Ccircle cx=%22350%22 cy=%2220%22 r=%22120%22/%3E%3Ccircle cx=%2230%22 cy=%22210%22 r=%2290%22/%3E%3C/g%3E%3C/svg%3E") center/cover no-repeat;color:#fff;padding:24px 20px;align-items:flex-start}
+.profil-carte>img{width:76px;height:76px;border:3px solid #fff}
+.profil-carte .grand>b{font-size:30px!important;letter-spacing:-.035em;line-height:1.05;display:block;margin-bottom:4px}
+.profil-carte .doux{color:#c4d3e3}
+.profil-carte .btn{background:#fff;border-color:#fff;color:var(--nuit)}
+#btn-nouvelle,#btn-reprendre{position:relative;overflow:hidden;justify-content:flex-start;text-align:left;min-height:138px;padding:20px 150px 20px 22px;font-size:26px;line-height:1.08;letter-spacing:-.035em;white-space:normal}
+#btn-nouvelle::after,#btn-reprendre::after{content:"";position:absolute;right:14px;bottom:20px;width:140px;height:75px;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 240 128%22%3E%3Cg%3E%3Cpath d=%22M14 30a16 16 0 0 1 16-16h122v92H14z%22 fill=%22%23ffffff%22/%3E%3Cpath d=%22M150 38h36c8 0 14 4 18 11l17 28c3 5 4 9 4 14v15h-75z%22 fill=%22%23ffffff%22/%3E%3Cpath d=%22M163 49h20c5 0 8 2 11 6l13 22h-44z%22 fill=%22%239cc9ee%22/%3E%3Cpath d=%22M14 74h211v12H14z%22 fill=%22%23d42b1f%22/%3E%3Cpath d=%22M74 24h16v15h15v16H90v15H74V55H59V39h15z%22 fill=%22%23d42b1f%22/%3E%3Crect x=%22120%22 y=%224%22 width=%2226%22 height=%2210%22 rx=%225%22 fill=%22%239cc9ee%22/%3E%3Ccircle cx=%2258%22 cy=%22106%22 r=%2219%22 fill=%22%230f1e2e%22/%3E%3Ccircle cx=%2258%22 cy=%22106%22 r=%228%22 fill=%22%23ffffff%22/%3E%3Ccircle cx=%22184%22 cy=%22106%22 r=%2219%22 fill=%22%230f1e2e%22/%3E%3Ccircle cx=%22184%22 cy=%22106%22 r=%228%22 fill=%22%23ffffff%22/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;animation:ms-arrive .8s cubic-bezier(.2,.8,.2,1) both}
+#btn-nouvelle::before,#btn-reprendre::before{content:"";position:absolute;left:0;right:0;bottom:12px;height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 46px)}
+@keyframes ms-arrive{from{transform:translateX(-230px)}}
+.liste-insp li{padding:16px 2px}.liste-insp b{font-size:18px;letter-spacing:-.02em}
+/* étapes de l'inspection */
+.progression .barre{height:12px}
+.progression .txt{font-size:15px}
+.etapes{gap:5px}.etapes button{height:38px;border-radius:13px;font-size:14px}
+#etape>h1{font-size:34px;color:var(--prim-f)}
+.ctrl .lib{font-size:18px;letter-spacing:-.01em}
+.ctrl.non{background:var(--rouge-c);border-radius:22px;border-top-color:transparent;margin:6px -10px;padding:14px 10px}
+.navbas{border-top:0;box-shadow:none;border-radius:26px 26px 0 0;padding-top:14px}
+/* fenêtres */
+#modale{background:rgba(15,30,46,.7)}
+#modale .boite{border-radius:30px;box-shadow:none;padding:22px 20px;animation:ms-monte .32s cubic-bezier(.2,.8,.2,1)}
+#modale .entete h2{font-size:27px}
+#toast div{border-radius:20px;box-shadow:none;padding:15px 18px;animation:ms-monte .3s cubic-bezier(.2,.8,.2,1)}
+.tab-ctrl td{padding:9px 4px;font-size:15px}
+.ph,.photos-det img{border-radius:18px}
+/* espace coordinateur : chiffres en grands aplats */
+.onglets{gap:8px}.onglets button{border:0;padding:12px 18px;font-size:15.5px}
+.kpi{padding:18px;border-radius:26px;background:var(--nuit);color:#fff}
+.kpi b{font-size:52px;letter-spacing:-.05em;line-height:.95;margin-bottom:6px}
+.kpi span{font-size:15px;color:#fff}
+.kpi.info{background:var(--prim)}.kpi.bad{background:var(--rouge)}.kpi.warn{background:var(--warn)}.kpi.ok{background:var(--ok)}
+.kpi.info b,.kpi.bad b,.kpi.warn b,.kpi.ok b{color:#fff}
+.kpi:active{transform:scale(.96)}
+.arch-mois [data-pdf-mois]{background:var(--nuit);border-color:var(--nuit)}
+.vh{border-radius:22px;padding:14px}.vh b{font-size:19px;letter-spacing:-.02em}
+.fil li{padding:14px 6px;border-radius:18px}.fil .corps b{font-size:17px;letter-spacing:-.01em}
+.fil li.arch-jour{border-radius:16px;padding:11px 14px;font-size:16px}
+.filtres select,.filtres input{border-radius:16px;min-height:48px}
+.arch-mois{border:0;border-radius:26px;background:var(--prim-c)}
+.arch-mois summary{padding:18px;min-height:66px;font-size:21px;letter-spacing:-.03em}
+.arch-mois summary span{letter-spacing:0;font-size:14px}
+.arch-mois[open]{background:var(--fond)}.arch-mois[open] summary{border-bottom:0;background:var(--prim);color:#fff;border-radius:26px}
+.arch-mois[open] summary span,.arch-mois[open] summary::after{color:#fff}
+.arch-mois .fil li:not(.arch-jour){background:#fff;border-top:0;margin-top:8px;padding:14px 12px}
+.arch-mois .fil li.arch-jour{background:none;padding:16px 6px 2px}
+.amb-carte{padding:16px 0}.amb-carte b{font-size:18px;letter-spacing:-.02em}
+/* mouvement : seulement quand on change d'écran, jamais pendant la saisie */
+#app.entree>*{animation:ms-monte .5s cubic-bezier(.2,.8,.2,1) both}
+#app.entree>:nth-child(2){animation-delay:.06s}#app.entree>:nth-child(3){animation-delay:.12s}#app.entree>:nth-child(4){animation-delay:.18s}#app.entree>:nth-child(n+5){animation-delay:.24s}
+#app.entree>.navbas,#app.entree>.progression{animation:none}
+#app.entree .kpi{animation:ms-pop .45s cubic-bezier(.2,1.3,.4,1) both}
+#app.entree .kpi:nth-child(2){animation-delay:.07s}#app.entree .kpi:nth-child(3){animation-delay:.14s}#app.entree .kpi:nth-child(4){animation-delay:.21s}#app.entree .kpi:nth-child(5){animation-delay:.28s}
+#app:not(.entree) #btn-nouvelle::after,#app:not(.entree) #btn-reprendre::after{animation:none}
+@keyframes ms-monte{from{opacity:0;transform:translateY(22px)}}
+@keyframes ms-pop{from{opacity:0;transform:scale(.8)}}
+}
+@media screen and (max-width:900px){.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-width:560px){.fil li:not(.arch-jour){flex-wrap:wrap}.fil li:not(.arch-jour) .droite{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;width:100%;padding-left:54px}}
+/* ouverture : l'ambulance arrive, le contrôle est validé */
+#ouverture{position:fixed;inset:0;z-index:100;background:var(--nuit);color:#fff;overflow:hidden;font-family:"Space Grotesk",system-ui,sans-serif;animation:ou-fin .4s 2.3s both}
+#ouverture .rond{position:absolute;border-radius:50%;background:var(--nuit-2)}
+#ouverture .route{position:absolute;left:0;right:0;bottom:0;height:24%;background:var(--nuit-2)}
+#ouverture .route::before{content:"";position:absolute;left:-120px;right:-120px;top:42%;height:7px;background:repeating-linear-gradient(90deg,#fff 0 46px,transparent 46px 84px);opacity:.75;animation:ou-route 1.3s cubic-bezier(.2,.6,.3,1) both}
+#ouverture .amb{position:absolute;left:50%;bottom:calc(24% - 14px);width:min(70vw,330px);margin-left:calc(min(70vw,330px)/-2);animation:ou-amb 1.3s cubic-bezier(.16,.8,.3,1) both}
+#ouverture .gyro{animation:ou-gyro .32s 8 alternate}
+#ouverture .coche{position:absolute;left:50%;bottom:calc(24% + min(70vw,330px)*.55);width:92px;height:92px;margin-left:-46px;animation:ou-pop .45s 1.2s cubic-bezier(.2,1.5,.4,1) both}
+#ouverture .coche path{stroke-dasharray:60;animation:ou-trait .35s 1.45s both}
+#ouverture h1{position:absolute;left:24px;right:24px;top:14%;margin:0;text-align:center;font-size:clamp(40px,12vw,72px);letter-spacing:-.045em;line-height:.98;font-weight:700;animation:ou-titre .6s .25s cubic-bezier(.2,.8,.2,1) both}
+@keyframes ou-amb{from{transform:translateX(-120vw)}}@keyframes ou-route{from{transform:translateX(120px)}}@keyframes ou-gyro{to{fill:#d42b1f}}
+@keyframes ou-pop{from{opacity:0;transform:scale(0)}}@keyframes ou-trait{from{stroke-dashoffset:60}to{stroke-dashoffset:0}}@keyframes ou-titre{from{opacity:0;transform:translateY(40px)}}
+@keyframes ou-fin{to{opacity:0;visibility:hidden}}
+@media print{#ouverture{display:none}}
+@media(prefers-reduced-motion:reduce){#ouverture{display:none!important}#app.entree>*,#app.entree .kpi,#modale .boite,#toast div,#btn-nouvelle::after,#btn-reprendre::after{animation:none!important}}
+</style>
 </head>
 <body>
+<div id="ouverture" aria-hidden="true" hidden><div class="rond" style="width:70vw;height:70vw;right:-26vw;top:-20vw"></div><div class="rond" style="width:46vw;height:46vw;left:-20vw;top:38%"></div>
+  <h1>Inspection<br>ambulance</h1><div class="route"></div><svg class="amb" viewBox="0 0 240 128"><g><path d="M14 30a16 16 0 0 1 16-16h122v92H14z" fill="#ffffff"/><path d="M150 38h36c8 0 14 4 18 11l17 28c3 5 4 9 4 14v15h-75z" fill="#ffffff"/><path d="M163 49h20c5 0 8 2 11 6l13 22h-44z" fill="#9cc9ee"/><path d="M14 74h211v12H14z" fill="#d42b1f"/><path d="M74 24h16v15h15v16H90v15H74V55H59V39h15z" fill="#d42b1f"/><rect class="gyro" x="120" y="4" width="26" height="10" rx="5" fill="#9cc9ee"/><circle cx="58" cy="106" r="19" fill="#050c14"/><circle cx="58" cy="106" r="8" fill="#ffffff"/><circle cx="184" cy="106" r="19" fill="#050c14"/><circle cx="184" cy="106" r="8" fill="#ffffff"/></g></svg>
+  <svg class="coche" viewBox="0 0 92 92"><circle cx="46" cy="46" r="46" fill="#0f7a4f"/><path d="M27 47l13 13 26-27" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<script>/* une fois par ouverture de l'application ; un toucher la passe */
+(function () { var o = document.getElementById('ouverture'), vu = false; try { vu = !!sessionStorage.getItem('insp.ouverture'); sessionStorage.setItem('insp.ouverture', '1'); } catch (e) { /* sans mémoire */ }
+  if (vu || (window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches)) { o.remove(); return; }
+  o.hidden = false; var fin = function () { o.remove(); }; o.addEventListener('click', fin); setTimeout(fin, 2800); })();</script>
 <header id="haut">
   <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#d42b1f"/><rect x="16" y="12" width="32" height="42" rx="5" fill="#fff"/><rect x="25" y="8" width="14" height="8" rx="3" fill="#0f1e2e"/><path d="M29 22h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#d42b1f"/><path d="M22 46l4 4 8-8" stroke="#0f7a4f" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <div class="titre"><b id="titre-haut">Inspection ambulance</b><small id="sous-titre-haut">Fortescue Belinga · Services médicaux</small></div>
@@ -272,7 +386,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.0.0',
+  VERSION: '2.1.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -2071,6 +2185,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--haut-h', $('#haut').offsetHeight + 'px')).observe($('#haut'));
+/** 2.1 : anime l'arrivée d'un nouvel écran (pas les rafraîchissements ni la saisie). */
+{ let vue = null, fin = null; const app = $('#app');
+  const animer = () => { const v = [location.hash.split('?')[0], S.brouillon && location.hash.startsWith('#/inspection') ? S.brouillon.etape : '', document.body.classList.contains('mode-sup') ? SUP.onglet + !!SUP.session + !!SUP.ref : ''].join('|');
+    if (v === vue || !app.childElementCount) return; vue = v; app.classList.remove('entree'); void app.offsetWidth; app.classList.add('entree'); clearTimeout(fin); fin = setTimeout(() => app.classList.remove('entree'), 1100); };
+  new MutationObserver(animer).observe(app, { childList: true }); }
 rendre(); compterAttente();
 if (S.session) { chargerReferentiel(); synchroniser(); }
 </script>
