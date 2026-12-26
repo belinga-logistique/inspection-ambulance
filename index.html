@@ -305,6 +305,16 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 .tab-docs td{border-top:1px solid var(--bord);padding:11px 8px 11px 0;vertical-align:top;overflow-wrap:anywhere}.tab-docs td:first-child{width:27%}.tab-docs td:nth-child(3){width:32%;padding-right:0}
 .tab-docs .btn.lien{padding:4px 0;min-height:0}.delai{font-weight:700;font-size:14px}.delai.bad{color:var(--rouge)}.delai.warn{color:var(--warn)}.delai.ok{color:var(--ok)}
 .docs-kpis{grid-template-columns:repeat(4,1fr)}@media(max-width:900px){.docs-kpis{grid-template-columns:repeat(2,1fr)}}.kpi.eteint{opacity:.45}
+.doc-p{background:#fff;border-radius:26px;overflow:hidden;margin-bottom:18px}
+.doc-t{display:flex;align-items:center;gap:12px;padding:16px 20px;color:#fff;background:var(--gris)}.doc-p.bad .doc-t{background:var(--rouge-f)}.doc-p.ok .doc-t{background:var(--ok)}
+.doc-t .grand,.doc-h .grand{flex:1;min-width:0}.doc-a span{white-space:nowrap}.doc-t>span{font-size:26px}.doc-t h2{margin:0;color:#fff;font-size:22px}.doc-t p{margin:4px 0 0;font-size:14px;color:#fff}.doc-nb{font-size:32px;line-height:1}
+.doc-c{padding:16px}.doc-s{margin:4px 2px 10px;font-size:17px}.docs-l+.doc-s{margin-top:22px}
+.docs-l{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.doc-f{border-radius:20px;padding:14px 16px;background:#f4f7fa;border-left:7px solid var(--gris)}.doc-f.bad{background:var(--rouge-c);border-color:var(--rouge)}.doc-f.warn{background:#fff6ea;border-color:var(--warn)}.doc-f.ok{background:#eef8f3;border-color:var(--ok)}
+.doc-h{display:flex;gap:12px;align-items:center}.doc-i{font-size:24px;width:44px;height:44px;border-radius:14px;background:#fff;display:grid;place-items:center;flex:none}.doc-n{display:block;font-size:18px}.doc-a{font-size:14.5px;overflow-wrap:anywhere}
+.doc-d{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:10px 0 6px;font-size:15px}.doc-b{border-radius:99px;padding:4px 11px;font-size:13.5px;font-weight:700;color:#fff;background:var(--gris)}.doc-b.bad{background:var(--rouge-f)}.doc-b.warn{background:var(--warn)}.doc-b.ok{background:var(--ok)}
+.doc-f p{margin:0;overflow-wrap:anywhere}.doc-f .ligne{margin-top:10px}.doc-f .btn{background:#fff}
+.doc-img{margin:0 0 16px}.doc-cadre{position:relative;overflow:hidden;border-radius:16px;background:var(--gris-c);margin-bottom:12px;min-height:120px}.doc-cadre img{position:absolute;left:50%;top:50%;width:100%;transform:translate(-50%,-50%);display:block}
 .date-doc{margin:0 0 8px}.date-doc span{font-size:14.5px;font-weight:500}
 .su-doc{border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:14.5px;font-weight:500}
 .su-doc.ok{background:var(--ok-c);color:#0b5a3a}.su-doc.warn{background:var(--warn-c);color:#7a3d00}.su-doc.bad{background:var(--rouge-c);color:var(--rouge-f);font-weight:700}
@@ -409,7 +419,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.8.0',
+  VERSION: '2.9.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1483,7 +1493,7 @@ async function supRpc(nom, params = {}) {
 }
 function supDeconnexion(message) {
   if (SUP.session) fetch(`${CONFIG.URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: CONFIG.ANON, Authorization: 'Bearer ' + SUP.session.access_token } }).catch(() => {});
-  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.reparations = null; SUP.documents = null; SUP.connus = null; arreterTempsReel();
+  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.reparations = null; SUP.documents = null; DOC_VUES.clear(); SUP.connus = null; arreterTempsReel();
   if (message) toast(message, 'bad'); rendre();
 }
 
@@ -2296,7 +2306,10 @@ async function creerPdfAnomalies(carnets, droite, nomFichier) {
 /* ---------- 2.6 : documents de toutes les ambulances ----------
    Pour chaque document, on garde l'information la plus récente entre Ambu Track et les inspections. */
 const DOCT = { filtre: '' };
-const DOC_GROUPES = [['expire', 'Expirés ou signalés NON', 'Expirés / NON', 'bad'], ['bientot', 'Expirent bientôt (30 jours ou moins)', 'Expirent bientôt', 'warn'], ['ajour', 'Documents à jour', 'À jour', 'ok'], ['vide', 'Non renseignés', 'Non renseignés', '']];
+const DOC_GROUPES = [['expire', 'Documents périmés ou signalés NON', 'Périmés / NON', 'bad'], ['bientot', 'Valides, mais expirent bientôt (30 jours ou moins)', 'Expirent bientôt', 'warn'], ['ajour', 'Documents valides', 'À jour', 'ok'], ['vide', 'Documents manquants', 'Manquants', '']];
+/* 2.9 : deux grandes parties, les périmés d'un côté et les valides de l'autre */
+const DOC_PARTIES = [['Documents périmés', '⛔', 'bad', ['expire'], 'À renouveler en priorité.'], ['Documents valides', '✅', 'ok', ['bientot', 'ajour'], 'Les plus proches de leur fin sont en premier.'], ['Documents manquants', '📂', 'gris', ['vide'], 'Aucun papier ni aucune date enregistrés pour ces ambulances.']];
+const DOC_ICONES = { Assurance: '🛡️', 'Visite technique': '🔧', 'Carte grise': '🪪', "Carte d'extincteur": '🧯' };
 const joursAvant = (d) => Math.round((new Date(d + 'T12:00:00Z') - new Date(aujourdhui() + 'T12:00:00Z')) / 864e5);
 function etatDocuments() {
   const D = SUP.documents, l = [];
@@ -2309,12 +2322,14 @@ function etatDocuments() {
     const refuse = derniere?.reponses[nom] === 'NON' && !repare && (!at || quand(derniere) > majAt);
     const n = fin ? joursAvant(fin) : null, vu = (x) => `Vu par ${x.ambulancier} le ${fDate(x.date_inspection)}`;
     const o = { a, nom, fin, n, insp: refuse ? derniere : parInsp ? datee : !at && derniere ? derniere : null };
-    if (n !== null && n < 0) Object.assign(o, { g: 'expire', delai: `Dépassé depuis ${pl(-n, 'jour')}` });
+    if (n !== null && n < 0) Object.assign(o, { g: 'expire', delai: `Périmé depuis ${pl(-n, 'jour')}` });
     else if (refuse) Object.assign(o, { g: 'expire', delai: 'Signalé NON' });
     else if (n !== null) Object.assign(o, { g: n <= 30 ? 'bientot' : 'ajour', delai: n ? `Dans ${pl(n, 'jour')}` : 'Aujourd’hui' });
     else if (at || derniere?.reponses[nom] === 'OK') Object.assign(o, { g: 'ajour', delai: nom === 'Carte grise' ? 'Présente' : 'Date non notée' });
     else o.g = 'vide';
-    o.source = refuse ? `Signalé par ${derniere.ambulancier} le ${fDate(derniere.date_inspection)}${derniere.commentaire ? ' : ' + derniere.commentaire : ''}` : o.insp ? vu(o.insp) : at ? 'Ambu Track' + (at.numero ? ' · n° ' + at.numero : '') : '';
+    o.source = refuse ? `Signalé par ${derniere.ambulancier} le ${fDate(derniere.date_inspection)}${derniere.commentaire ? ' : ' + derniere.commentaire : ''}` : o.insp ? vu(o.insp) : at ? (at.origine || 'Ambu Track') + (at.numero ? ' · n° ' + at.numero : '') : '';
+    if (at && !parInsp && at.debut && at.debut < fin) o.debut = at.debut;
+    if (at?.nb_photos) o.photo = { id: at.id, nb: at.nb_photos };
     l.push(o);
   }
   return l.sort((x, y) => (x.fin || '9999').localeCompare(y.fin || '9999') || (x.a.code || '').localeCompare(y.a.code || '', 'fr', { numeric: true }));
@@ -2331,22 +2346,46 @@ function dessinerDocuments() {
 }
 function contenuDocuments() {
   const z = $('#docs'); if (!z) return; const l = etatDocuments(), nb = (g) => l.filter((o) => o.g === g).length;
-  const table = (g, ton) => (g === 'vide'
-    ? `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Documents à renseigner</th></tr></thead><tbody>${manquants(l).map((q) => `<tr><td><b>${h(q.a.code)}</b><br><span class="petit doux">${h(q.a.immatriculation)}</span></td><td>${q.noms.map(h).join('<br>')}</td></tr>`).join('')}</tbody></table>`
-    : `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Document</th><th>Expiration</th></tr></thead><tbody>${l.filter((o) => o.g === g).map((o) => `<tr><td><b>${h(o.a.code)}</b><br><span class="petit doux">${h(o.a.immatriculation)}</span></td>
-      <td><b>${h(o.nom)}</b><br><span class="petit doux">${h(o.source)}</span>${o.insp ? `<br><button type="button" class="btn lien petit" data-voir="${h(o.insp.id)}">Voir l’inspection</button>` : ''}</td>
-      <td>${o.fin ? `<b>${fDate(o.fin)}</b><br>` : ''}<span class="delai ${ton}">${h(o.delai)}</span></td></tr>`).join('')}</tbody></table>`);
-  const vus = DOC_GROUPES.filter(([g]) => (DOCT.filtre ? g === DOCT.filtre : nb(g) || g === 'ajour' || g === 'bientot'));
-  z.innerHTML = `<div class="kpis docs-kpis">${DOC_GROUPES.map(([g, , court, ton]) => `<button type="button" class="kpi ${ton}${DOCT.filtre && DOCT.filtre !== g ? ' eteint' : ''}" data-g="${g}" aria-pressed="${DOCT.filtre === g}"><b>${nb(g)}</b><span>${court}</span></button>`).join('')}</div>
+  const ton = (g) => DOC_GROUPES.find((q) => q[0] === g)[3];
+  const fiche = (o) => `<li class="doc-f ${ton(o.g)}"><div class="doc-h"><span class="doc-i" aria-hidden="true">${DOC_ICONES[o.nom]}</span><div class="grand"><b class="doc-n">${h(o.nom)}</b><span class="doc-a"><b>${h(o.a.code)}</b> · <span>${h(o.a.immatriculation)}</span></span></div></div>
+      <div class="doc-d">${o.fin ? `<span>${o.g === 'expire' && o.n < 0 ? 'Périmé le' : 'Valable jusqu’au'} <b>${fDate(o.fin)}</b></span>` : ''}<span class="doc-b ${ton(o.g)}">${h(o.delai)}</span></div>
+      <p class="petit doux">${o.debut ? `Depuis le ${fDate(o.debut)} · ` : ''}${h(o.source)}</p>
+      ${o.photo || o.insp ? `<div class="ligne">${o.photo ? `<button type="button" class="btn petit" data-photo="${h(o.photo.id)}" data-titre="${h(o.nom + ' · ' + o.a.code)}">📷 Voir le document</button>` : ''}${o.insp ? `<button type="button" class="btn petit" data-voir="${h(o.insp.id)}">Voir l’inspection</button>` : ''}</div>` : ''}</li>`;
+  const vus = DOC_GROUPES.filter(([g]) => (DOCT.filtre ? g === DOCT.filtre : nb(g) || g === 'expire' || g === 'ajour'));
+  const estVu = (g) => vus.some((q) => q[0] === g);
+  const partie = ([titre, ico, coul, gs, aide]) => { const n = gs.reduce((t, g) => t + nb(g), 0), v = gs.filter(estVu); if (!v.length) return '';
+    const corps = gs[0] === 'vide'
+      ? (n ? `<table class="tab-docs"><thead><tr><th>Ambulance</th><th>Documents à renseigner</th></tr></thead><tbody>${manquants(l).map((q) => `<tr><td><b>${h(q.a.code)}</b><br><span class="petit doux">${h(q.a.immatriculation)}</span></td><td>${q.noms.map(h).join('<br>')}</td></tr>`).join('')}</tbody></table>` : '<p class="doux">Tout est renseigné.</p>')
+      : v.map((g) => `${gs.length > 1 && nb(g) ? `<h3 class="doc-s">${g === 'bientot' ? '⏳ Expirent bientôt (30 jours ou moins)' : 'À jour'} · ${nb(g)}</h3>` : ''}${nb(g) ? `<ul class="docs-l">${l.filter((o) => o.g === g).map(fiche).join('')}</ul>` : g === 'expire' ? '<p class="doux">Aucun document périmé. Bravo !</p>' : n && v.length > 1 ? '' : '<p class="doux">Aucun document dans cette liste.</p>'}`).join('');
+    return `<section class="doc-p ${coul}" data-partie="${gs[0]}"><div class="doc-t"><span aria-hidden="true">${ico}</span><div class="grand"><h2>${titre}</h2><p>${aide}</p></div><b class="doc-nb">${v.length < gs.length ? v.reduce((t, g) => t + nb(g), 0) : n}</b></div><div class="doc-c">${corps}</div></section>`; };
+  z.innerHTML = `<div class="kpis docs-kpis">${DOC_GROUPES.map(([g, , court, t2]) => `<button type="button" class="kpi ${t2}${DOCT.filtre && DOCT.filtre !== g ? ' eteint' : ''}" data-g="${g}" aria-pressed="${DOCT.filtre === g}"><b>${nb(g)}</b><span>${court}</span></button>`).join('')}</div>
     ${DOCT.filtre ? '<button type="button" class="btn petit" id="docs-tout" style="margin-bottom:12px">← Voir tous les documents</button>' : ''}
-    ${vus.map(([g, titre, , ton]) => `<div class="carte" data-groupe="${g}"><h2 style="margin-top:0">${titre} (${nb(g)})</h2>${nb(g) ? table(g, ton) : `<p class="doux">${{ bientot: 'Aucun document n’expire dans les 30 prochains jours.', ajour: 'Aucun document à jour pour l’instant.', expire: 'Aucun document expiré.', vide: 'Tout est renseigné.' }[g]}</p>`}</div>`).join('')}
-    <div class="carte"><p class="doux" style="margin-top:0">Ce tableau se remplit tout seul avec les inspections. Vous pouvez aussi enregistrer un document dans Ambu Track.</p>
+    ${DOC_PARTIES.map(partie).join('')}
+    <div class="carte"><p class="doux" style="margin-top:0">Cette rubrique se remplit toute seule avec les inspections et Ambu Track. Pour ajouter ou renouveler un document avec sa photo, enregistrez-le dans Ambu Track : il apparaît ici aussitôt.</p>
       <div class="ligne"><button class="btn prim grand" id="docs-pdf">📄 PDF des documents</button><button class="btn grand" id="docs-part" hidden>📤 Partager</button>
       <a class="btn grand" href="https://belinga-logistique.github.io/ambu-track/#/entretien?onglet=documents">＋ Enregistrer un document</a></div></div>`;
   $$('[data-g]', z).forEach((b) => b.onclick = () => { DOCT.filtre = DOCT.filtre === b.dataset.g ? '' : b.dataset.g; contenuDocuments(); });
   if ($('#docs-tout')) $('#docs-tout').onclick = () => { DOCT.filtre = ''; contenuDocuments(); };
   $$('[data-voir]', z).forEach((b) => b.onclick = () => ouvrirDetail(b.dataset.voir));
+  $$('[data-photo]', z).forEach((b) => b.onclick = () => voirDocument(b.dataset.photo, b.dataset.titre));
   boutonsPdf($('#docs-pdf'), $('#docs-part'), () => creerPdfDocuments(l, vus.map((q) => q[0])));
+}
+/** Photo d'un document : chargée seulement quand on la demande, avec un bouton pour la tourner. */
+const DOC_VUES = new Map();
+async function voirDocument(id, titre) {
+  const m = ouvrirModale(`<div class="entete"><h2>${h(titre)}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div><div id="doc-vue"><p class="doux">Chargement du document…</p></div>`, true), z = $('#doc-vue', m);
+  try {
+    if (!DOC_VUES.has(id)) DOC_VUES.set(id, await supRpc('insp_sup_document_photos', { p_id: id }));
+    if (!z.isConnected) return; const l = (DOC_VUES.get(id) || []).filter((f) => /^data:(image\/|application\/pdf)/.test(f.donnees || ''));
+    z.innerHTML = l.map((f, k) => { const nom = `${titre.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}${l.length > 1 ? '-' + (k + 1) : ''}`;
+      return f.donnees.startsWith('data:image/')
+        ? `<figure class="doc-img"><div class="doc-cadre"><img src="${h(f.donnees)}" alt="${h(titre)}" data-angle="0"></div><div class="ligne"><button type="button" class="btn grand" data-tourner>↻ Tourner</button><a class="btn grand" href="${h(f.donnees)}" download="${h(nom)}.jpg">⬇️ Enregistrer</a></div></figure>`
+        : `<p><a class="btn bloc" href="${h(f.donnees)}" download="${h(nom)}.pdf">⬇️ Enregistrer le PDF</a></p>`; }).join('') || '<p class="doux">La photo de ce document est introuvable.</p>';
+    $$('[data-tourner]', z).forEach((b) => b.onclick = () => { const i = $('img', b.closest('figure')), c = i.parentElement, a = (Number(i.dataset.angle) + 90) % 360, couche = a % 180 !== 0;
+      i.dataset.angle = a; const W = c.clientWidth, R = i.naturalHeight / i.naturalWidth;
+      i.style.width = couche ? `${W / R}px` : '100%'; i.style.maxWidth = 'none'; c.style.height = couche ? `${W / R}px` : `${W * R}px`; i.style.transform = `translate(-50%,-50%) rotate(${a}deg)`; });
+    $$('.doc-cadre img', z).forEach((i) => { const caler = () => { const c = i.parentElement; c.style.height = `${c.clientWidth * i.naturalHeight / i.naturalWidth}px`; }; if (i.complete && i.naturalWidth) caler(); else i.onload = caler; });
+  } catch (x) { if (z.isConnected) { z.innerHTML = `<div class="erreurs">${h(x.horsLigne ? 'Pas de réseau : impossible de charger la photo.' : x.message)}</div><button class="btn" id="doc-re">Réessayer</button>`; $('#doc-re', z).onclick = () => voirDocument(id, titre); } }
 }
 /** Tableau des documents en PDF, mêmes couleurs que les autres PDF. */
 async function creerPdfDocuments(l, groupes) {
