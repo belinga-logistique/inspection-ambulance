@@ -300,6 +300,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 #btn-nouvelle::before,#btn-reprendre::before{content:"";position:absolute;left:0;right:0;bottom:12px;height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 46px)}
 @keyframes ms-arrive{from{transform:translateX(-230px)}}
 .liste-insp li{padding:16px 2px}.liste-insp b{font-size:18px;letter-spacing:-.02em}
+.sans-photo{width:56px;height:56px;border-radius:50%;background:var(--prim-c);display:grid;place-items:center;font-size:26px;flex:none}
 .tab-docs{width:100%;border-collapse:collapse;font-size:15px}.tab-docs th{text-align:left;font-size:13.5px;color:var(--doux);padding:0 8px 8px 0}
 .tab-docs td{border-top:1px solid var(--bord);padding:11px 8px 11px 0;vertical-align:top;overflow-wrap:anywhere}.tab-docs td:first-child{width:27%}.tab-docs td:nth-child(3){width:32%;padding-right:0}
 .tab-docs .btn.lien{padding:4px 0;min-height:0}.delai{font-weight:700;font-size:14px}.delai.bad{color:var(--rouge)}.delai.warn{color:var(--warn)}.delai.ok{color:var(--ok)}
@@ -408,7 +409,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.7.0',
+  VERSION: '2.8.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -743,7 +744,7 @@ async function vueInscription() {
   $('#app').innerHTML = `
   <div class="carte" style="margin-top:10px">
     <h1>Créer mon compte</h1>
-    <p class="doux">Votre numéro de téléphone sera votre identifiant. Choisissez un code PIN de 4 à 6 chiffres, gardez-le secret.</p>
+    <p class="doux">Votre numéro de téléphone sera votre identifiant. Choisissez un code PIN de 4 à 6 chiffres, gardez-le secret. Si le coordinateur vous a déjà enregistré, votre compte sera activé.</p>
     <form id="f-inscription" novalidate>
       <div class="photo-profil"><button type="button" class="rond" id="photo-moi">📷<br>Prendre ma photo</button><span class="aide">Photo de votre visage, obligatoire</span></div>
       <div class="grille2">
@@ -2379,11 +2380,12 @@ async function creerPdfDocuments(l, groupes) {
 function dessinerAmbulanciers() {
   const l = SUP.ambulanciers;
   $('#sup-contenu').innerHTML = `<div class="carte"><p class="doux" style="margin-top:0">Les ambulanciers créent eux-mêmes leur compte (téléphone + photo + code PIN). Vous pouvez désactiver un compte ou donner un nouveau code PIN en main propre.</p>
-    ${l.length ? l.map((a) => `<div class="amb-carte"><img src="${h(a.photo || '')}" alt="">
-      <div class="grand"><b>${h(nomComplet(a))}</b> ${!a.actif ? '<span class="etiq e-bad">Désactivé</span>' : a.bloque ? '<span class="etiq e-warn">Bloqué (trop d’essais)</span>' : '<span class="etiq e-ok">Actif</span>'}
-        <div class="petit doux"><a href="tel:${h(a.telephone)}">${h(fTel(a.telephone))}</a> · ${h(a.site || 'site non précisé')} · inscrit le ${fDate(a.created_at)}</div>
+    ${l.some((a) => a.a_activer) ? '<div class="note warn"><b>Compte à activer :</b> l’ambulancier est enregistré, mais il n’a pas encore de code PIN. Il touche « Créer mon compte ambulancier » avec le même numéro de téléphone.</div>' : ''}
+    ${l.length ? l.map((a) => `<div class="amb-carte">${a.photo ? `<img src="${h(a.photo)}" alt="">` : '<span class="sans-photo" aria-hidden="true">👤</span>'}
+      <div class="grand"><b>${h(nomComplet(a))}</b> ${!a.actif ? '<span class="etiq e-bad">Désactivé</span>' : a.a_activer ? '<span class="etiq e-warn">Compte à activer</span>' : a.bloque ? '<span class="etiq e-warn">Bloqué (trop d’essais)</span>' : '<span class="etiq e-ok">Actif</span>'}
+        <div class="petit doux"><a href="tel:${h(a.telephone)}">${h(fTel(a.telephone))}</a> · ${h(a.site || 'site non précisé')} · ${a.a_activer ? 'ajouté' : 'inscrit'} le ${fDate(a.created_at)}</div>
         <div class="petit doux">${a.nb_inspections} inspection(s) · dernière activité ${ilya(a.derniere_activite)}</div></div>
-      <div class="ligne" style="flex-direction:column;align-items:stretch;gap:6px"><button class="btn petit" data-pin="${h(a.id)}">Nouveau PIN</button>
+      <div class="ligne" style="flex-direction:column;align-items:stretch;gap:6px"><button class="btn petit" data-pin="${h(a.id)}">${a.a_activer ? 'Donner un PIN' : 'Nouveau PIN'}</button>
         <button class="btn petit" data-activer="${h(a.id)}" data-etat="${a.actif ? '0' : '1'}">${a.actif ? 'Désactiver' : 'Réactiver'}</button></div></div>`).join('') : '<p class="doux">Aucun ambulancier inscrit pour l’instant.</p>'}</div>`;
   $$('[data-activer]').forEach((b) => b.onclick = async () => {
     const a = ambulancier(b.dataset.activer); const actif = b.dataset.etat === '1';
