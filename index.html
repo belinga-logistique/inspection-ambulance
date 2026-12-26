@@ -300,6 +300,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 #btn-nouvelle::before,#btn-reprendre::before{content:"";position:absolute;left:0;right:0;bottom:12px;height:5px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 46px)}
 @keyframes ms-arrive{from{transform:translateX(-230px)}}
 .liste-insp li{padding:16px 2px}.liste-insp b{font-size:18px;letter-spacing:-.02em}
+.connues ul{margin:10px 0;padding-left:20px}.connues li{margin-bottom:10px}
+.deja{background:var(--warn-c);color:#7a3d00;border-radius:14px;padding:9px 13px;margin-bottom:10px;font-size:14.5px;font-weight:500}
 /* étapes de l'inspection */
 .progression .barre{height:12px}
 .progression .txt{font-size:15px}
@@ -399,7 +401,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.2.0',
+  VERSION: '2.3.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -769,7 +771,7 @@ async function chargerReferentiel() {
   if (!S.session) return;
   try {
     const r = await rpc('insp_referentiel', { p_jeton: S.session.jeton });
-    S.ref = { ambulances: r.ambulances, sites: r.sites, dernieres: r.dernieres, le: new Date().toISOString() };
+    S.ref = { ambulances: r.ambulances, sites: r.sites, dernieres: r.dernieres, signalements: r.signalements || [], reparations: r.reparations || [], le: new Date().toISOString() };
     S.session.profil = r.profil; lsSet('insp.session', S.session); lsSet('insp.ref', S.ref); majHaut();
   } catch (x) { if (x.session) deconnexionLocale('Session terminée : reconnectez-vous.'); }
 }
@@ -887,6 +889,7 @@ function nouvelleInspection() {
     photos: {}, photos_commentaires: {}, comparaison: '',
   };
   S.vignettes = {}; sauverBrouillon();
+  chargerReferentiel().then(() => { const z = $('[data-connues]'); if (z && S.brouillon) z.innerHTML = htmlConnues(S.brouillon); });   // anomalies et réparations à jour si le réseau est là
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition((pos) => {
       if (!S.brouillon) return;
@@ -966,6 +969,22 @@ async function verifierKm() {
 function choixHtml(champ, valeurs, actuel) {
   return `<div class="choix" data-groupe="${champ}">${valeurs.map((v) => { const [val, cl] = Array.isArray(v) ? v : [v, '']; return `<button type="button" class="${cl}${actuel === val ? ' actif' : ''}" data-champ-choix="${champ}" data-valeur="${h(val)}">${h(val)}</button>`; }).join('')}</div>`;
 }
+/** 2.3 : anomalies déjà signalées et pas encore réparées de l'ambulance choisie (données gardées sur le téléphone). */
+function anomaliesConnues(B) {
+  const veh = cleVeh(immatDe(B)), m = new Map(); if (!veh) return m;
+  for (const x of S.ref?.signalements || []) {
+    if (cleVeh(x.immatriculation) !== veh) continue; const quand = new Date(`${x.date_inspection}T${x.heure}:00+01:00`);
+    for (const a of anomaliesDe(x)) {
+      if ((S.ref.reparations || []).some((q) => q.vehicule === veh && q.cle === a.cle && new Date(q.le) >= quand)) continue;
+      const e = m.get(a.cle); if (!e) m.set(a.cle, { ...a, quand, fois: 1 }); else { e.fois++; if (quand > e.quand) m.set(a.cle, { ...a, quand, fois: e.fois }); }
+    }
+  }
+  return m;
+}
+const htmlConnues = (B) => { const l = [...anomaliesConnues(B).values()].sort((a, b) => b.quand - a.quand);
+  return l.length ? `<div class="note warn connues"><b>⚠️ ${pl(l.length, 'anomalie')} déjà connue${l.length > 1 ? 's' : ''} sur cette ambulance</b>
+    <ul>${l.map((a) => `<li><b>${h(a.libelle)}</b>${a.texte ? `<br>${h(a.texte)}` : ''}<br><span class="petit">Signalée le ${fDate(a.x.date_inspection)} par ${h(a.x.ambulancier)}${a.fois > 1 ? ` · ${a.fois} fois` : ''}</span></li>`).join('')}</ul>
+    <span class="petit">Vérifiez si elles sont toujours là, et signalez tout ce qui est nouveau.</span></div>` : ''; };
 function resumeDerniere(B) {
   const d = derniereDe(B); if (!d) return immatDe(B) ? '<div class="note info">Aucune inspection précédente enregistrée pour ce véhicule.</div>' : '';
   const def = (d.defauts || []).filter((x) => x.defaut).map((x) => h(x.defaut)).join(' ; ');
@@ -991,7 +1010,7 @@ function contenuEtape(i) {
       ${!ambs.length ? '<span class="aide">Liste des ambulances pas encore chargée (réseau) : choisissez « Autre véhicule ».</span>' : ''}</label>
     ${B.ambulance_id === '__autre' ? `<label class="champ"><span>Immatriculation <em>*</em></span><input type="text" data-champ="immat_autre" id="c-immat" value="${h(B.immat_autre)}" placeholder="AB-123-CD" style="text-transform:uppercase"></label>` : ''}
     ${immatDe(B) && B.ambulance_id !== '__autre' ? `<p class="doux" style="margin-top:-6px">Immatriculation : <b>${h(immatDe(B))}</b></p>` : ''}
-    ${resumeDerniere(B)}
+    ${resumeDerniere(B)}<div data-connues>${htmlConnues(B)}</div>
     <label class="champ"><span>Chauffeur <em>*</em></span><input type="text" data-champ="chauffeur" id="c-chauffeur" value="${h(B.chauffeur)}"></label>
     <div class="grille2">
       <label class="champ"><span>Date <em>*</em></span><input type="date" data-champ="date_inspection" id="c-date" value="${h(B.date_inspection)}"></label>
@@ -1003,11 +1022,11 @@ function contenuEtape(i) {
     <div class="champ" id="c-carburant"><span style="display:block;font-weight:600;margin-bottom:6px">Carburant <em style="color:var(--rouge);font-style:normal">*</em></span>${choixHtml('carburant', CARBURANTS, B.carburant)}</div>`;
   }
   if (i >= 1 && i <= SECTIONS.length) {
-    const s = SECTIONS[i - 1]; const rep = B.controles[s.cle] || {};
+    const s = SECTIONS[i - 1]; const rep = B.controles[s.cle] || {}; const connues = anomaliesConnues(B);
     const non = s.elements.some((e) => rep[e] === 'NON');
     return `<p class="legende">OK = conforme · NON = non conforme · S.O. = sans objet</p>
     <button type="button" class="btn bloc petit" id="tout-ok" style="margin-bottom:6px">✓ Tout le reste est conforme (OK)</button>
-    ${s.elements.map((e, k) => `<div class="ctrl${rep[e] === 'NON' ? ' non' : ''}" id="ctrl-${k}"><div class="lib">${h(e)}</div><div class="btns">
+    ${s.elements.map((e, k) => `<div class="ctrl${rep[e] === 'NON' ? ' non' : ''}" id="ctrl-${k}"><div class="lib">${h(e)}</div>${((q) => (q ? `<div class="deja">⚠️ Déjà signalé le ${fDate(q.x.date_inspection)} par ${h(q.x.ambulancier)}${q.texte ? ` : « ${h(q.texte)} »` : ''}. Toujours là ? Cochez NON.</div>` : ''))(connues.get('ctrl:' + cleTexte(e)))}<div class="btns">
       ${['OK', 'NON', 'SO'].map((v) => `<button type="button" data-sec="${s.cle}" data-i="${k}" data-val="${v}" class="${rep[e] === v ? 'sel' : ''}">${LIB_VAL[v]}</button>`).join('')}</div></div>`).join('')}
     <label class="champ" style="margin-top:12px"><span>Commentaires / défauts ${non ? '<em>*</em>' : ''}</span>
       <textarea data-comm="${s.cle}" id="c-comm" placeholder="Décrire chaque élément coché « NON »">${h(B.commentaires[s.cle] || '')}</textarea></label>`;
@@ -1033,7 +1052,7 @@ function contenuEtape(i) {
   }
   if (i === SECTIONS.length + 2) {
     const leg = `Joindre les photographies de l’état du véhicule. Décrire tout changement ou dommage. Touchez « ✏️ Entourer » pour marquer un dommage sur la photo.`;
-    return `<p class="doux" style="margin-top:0">${leg}</p>${resumeDerniere(B)}
+    return `<p class="doux" style="margin-top:0">${leg}</p>${resumeDerniere(B)}${htmlConnues(B)}
     ${VUES.map((paire) => `<div class="vues">${paire.map((v) => `<div class="vue${B.photos[v] ? ' pleine' : ''}" data-vue="${h(v)}" role="button" tabindex="0">
         ${B.photos[v] ? `<img data-vignette="${h(v)}" alt=""><button type="button" class="entourer" data-entourer="${h(v)}">✏️ Entourer</button><button type="button" class="retirer" data-retirer="${h(v)}" aria-label="Retirer">×</button><b>${h(v)} ✓</b>` : `<span style="font-size:28px">📷</span><b>${h(v)}</b><span class="petit doux">Prendre la photo</span>`}
       </div>`).join('')}</div>
