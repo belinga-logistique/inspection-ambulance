@@ -188,6 +188,16 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .fil li.arch-jour,.fil li.arch-jour:hover{cursor:default;background:var(--prim-c);color:var(--prim-f);font-weight:700;border:0;border-radius:10px;padding:9px 12px;margin-top:12px;justify-content:space-between;flex-wrap:nowrap}
 .fil li.arch-jour span{font-size:13px;font-weight:600;white-space:nowrap}
 .fil li.arch-jour+li{border-top:0}
+.arch-mois{border:1.5px solid var(--bord);border-radius:12px;margin-bottom:10px;background:#fff}
+.arch-mois summary{display:flex;align-items:center;gap:10px;padding:14px;min-height:54px;cursor:pointer;list-style:none;font-size:17px}
+.arch-mois summary::-webkit-details-marker{display:none}
+.arch-mois summary b{flex:1}
+.arch-mois summary span{font-size:13px;font-weight:600;color:var(--doux);white-space:nowrap}
+.arch-mois summary::after{content:"▾";font-size:20px;color:var(--prim);transition:transform .2s}
+.arch-mois[open] summary::after{transform:rotate(180deg)}
+.arch-mois[open] summary{border-bottom:1px solid var(--bord)}
+.arch-mois>div{padding:0 10px 12px}
+.arch-mois>div:empty{display:none}
 @keyframes flash{0%,40%{background:#fff3c4}100%{background:transparent}}
 .fil img,.mini{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;background:var(--gris-c)}
 .fil .corps{flex:1;min-width:0}
@@ -245,7 +255,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.7.0',
+  VERSION: '1.8.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1495,7 +1505,7 @@ async function ouvrirDetail(id) {
 }
 
 /* ---------- 1.7 : toutes les inspections, jour après jour (rien n'est effacé) ---------- */
-const ARCH = { q: '', amb: '', vehicule: '', du: '', au: '', max: 100 };
+const ARCH = { q: '', amb: '', vehicule: '', du: '', au: '', ouverts: null };
 const auteurInspection = (x) => nomComplet(ambulancier(x.ambulancier_id)).trim() || x.nom_chauffeur || x.chauffeur || 'Ambulancier inconnu';
 async function chargerArchives() {
   try {
@@ -1518,7 +1528,8 @@ function archivesFiltrees() {
     if (ARCH.vehicule && x.immatriculation !== ARCH.vehicule) return false;
     if (ARCH.du && x.date_inspection < ARCH.du) return false;
     if (ARCH.au && x.date_inspection > ARCH.au) return false;
-    const texte = sansAccent([auteurInspection(x), x.chauffeur, x.immatriculation, x.code_ambulance, x.site, x.type_inspection, fDate(x.date_inspection)].join(' '));
+    const texte = sansAccent([auteurInspection(x), x.chauffeur, x.immatriculation, x.code_ambulance, x.site, x.type_inspection, fDate(x.date_inspection),
+      new Date(x.date_inspection + 'T12:00:00Z').toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })].join(' '));
     return mots.every((m) => texte.includes(m));
   });
 }
@@ -1530,7 +1541,7 @@ function remplirChoixArchives() {
 }
 function dessinerArchives() {
   $('#sup-contenu').innerHTML = `<div class="carte"><div class="ligne"><h2 class="grand" style="margin:0">Toutes les inspections</h2><button class="btn petit" id="arch-csv">⬇ Excel (CSV)</button></div>
-    <p class="doux petit" style="margin:6px 0 10px">Toutes les inspections envoyées, de la plus récente à la plus ancienne. Touchez une inspection pour l’ouvrir ou l’enregistrer en PDF.</p>
+    <p class="doux petit" style="margin:6px 0 10px">Un dossier par mois. Touchez un mois pour voir ses inspections, puis une inspection pour l’ouvrir ou l’enregistrer en PDF.</p>
     <div class="filtres">
       <input type="search" id="arch-q" placeholder="Rechercher un nom, un véhicule, un site" aria-label="Rechercher" value="${h(ARCH.q)}" style="flex:1 1 100%">
       <select id="arch-amb" aria-label="Ambulancier"></select><select id="arch-veh" aria-label="Ambulance"></select>
@@ -1538,31 +1549,46 @@ function dessinerArchives() {
       <button class="btn petit" id="arch-effacer" hidden>Tout afficher</button>
     </div>
     <div id="arch-liste"><p class="doux">Chargement des inspections…</p></div></div>`;
-  const lier = (id, cle, evt) => { $(id)[evt] = (e) => { ARCH[cle] = e.target.value; ARCH.max = 100; dessinerListeArchives(); }; };
+  const lier = (id, cle, evt) => { $(id)[evt] = (e) => { ARCH[cle] = e.target.value; dessinerListeArchives(); }; };
   lier('#arch-q', 'q', 'oninput'); lier('#arch-amb', 'amb', 'onchange'); lier('#arch-veh', 'vehicule', 'onchange'); lier('#arch-du', 'du', 'onchange'); lier('#arch-au', 'au', 'onchange');
-  $('#arch-effacer').onclick = () => { Object.assign(ARCH, { q: '', amb: '', vehicule: '', du: '', au: '', max: 100 }); dessinerArchives(); };
+  $('#arch-effacer').onclick = () => { Object.assign(ARCH, { q: '', amb: '', vehicule: '', du: '', au: '' }); dessinerArchives(); };
   $('#arch-csv').onclick = () => { const l = archivesFiltrees(); if (!l.length) return toast('Aucune inspection à exporter.', 'bad'); exporterCsv(l, '-toutes'); };
   remplirChoixArchives();
   if (SUP.archives) dessinerListeArchives();
   chargerArchives();
 }
+/** 1.8 : un dossier par mois (le plus récent est ouvert) ; à l'intérieur, les inspections jour après jour. */
 function dessinerListeArchives() {
   const z = $('#arch-liste'); if (!z || !SUP.archives) return;
-  const l = archivesFiltrees(), s = (n) => (n > 1 ? 's' : '');
-  $('#arch-effacer').hidden = !(ARCH.q || ARCH.amb || ARCH.vehicule || ARCH.du || ARCH.au);
-  const parJour = new Map(); l.forEach((x) => parJour.set(x.date_inspection, (parJour.get(x.date_inspection) || 0) + 1));
-  const jourLong = (d) => { const j = new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return j[0].toUpperCase() + j.slice(1); };
-  let jour = null;
-  z.innerHTML = `<p style="margin:0 0 4px"><b>${l.length}</b> inspection${s(l.length)}${l.length !== SUP.archives.length ? ` sur ${SUP.archives.length}` : ''}</p>` + (l.length ? '<ul class="fil">' + l.slice(0, ARCH.max).map((x) => {
-    const n = parJour.get(x.date_inspection), entete = x.date_inspection !== jour ? `<li class="arch-jour">${h(jourLong(x.date_inspection))}<span>${n} inspection${s(n)}</span></li>` : '';
-    jour = x.date_inspection;
-    return `${entete}<li data-ouvrir="${h(x.id)}" role="button" tabindex="0"><img src="${h(ambulancier(x.ambulancier_id).photo || 'icone-192.png')}" alt="">
+  const l = archivesFiltrees(), s = (n) => (n > 1 ? 's' : ''), filtre = !!(ARCH.q || ARCH.amb || ARCH.vehicule || ARCH.du || ARCH.au);
+  $('#arch-effacer').hidden = !filtre;
+  const maj = (x) => x[0].toUpperCase() + x.slice(1);
+  const enLettres = (d, o) => maj(new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { timeZone: 'UTC', ...o }));
+  const mois = new Map(); l.forEach((x) => { const m = x.date_inspection.slice(0, 7); if (!mois.has(m)) mois.set(m, []); mois.get(m).push(x); });
+  if (!ARCH.ouverts && mois.size) ARCH.ouverts = new Set([[...mois.keys()][0]]);
+  const ligne = (x) => `<li data-ouvrir="${h(x.id)}" role="button" tabindex="0"><img src="${h(ambulancier(x.ambulancier_id).photo || 'icone-192.png')}" alt="">
       <div class="corps"><b>${h(auteurInspection(x))}</b>
       <div class="petit">${h(x.type_inspection)} · ${h(x.heure)}</div><div class="petit doux">${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.site)} · ${h(x.km)} km · ${x.nb_photos || 0} photo${s(x.nb_photos)}</div></div>
       <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'}</div></li>`;
-  }).join('') + '</ul>' : '<p class="doux">Aucune inspection pour cette recherche.</p>') + (l.length > ARCH.max ? `<button class="btn bloc" id="arch-plus">Afficher la suite (${l.length - ARCH.max})</button>` : '');
-  $$('[data-ouvrir]', z).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter') ouvrirDetail(li.dataset.ouvrir); }; });
-  if ($('#arch-plus')) $('#arch-plus').onclick = () => { ARCH.max += 100; dessinerListeArchives(); };
+  const contenuMois = (liste) => {
+    const parJour = new Map(); liste.forEach((x) => { if (!parJour.has(x.date_inspection)) parJour.set(x.date_inspection, []); parJour.get(x.date_inspection).push(x); });
+    return '<ul class="fil">' + [...parJour].map(([d, xs]) => `<li class="arch-jour">${h(enLettres(d, { weekday: 'long', day: 'numeric', month: 'long' }))}<span>${xs.length} inspection${s(xs.length)}</span></li>${xs.map(ligne).join('')}`).join('') + '</ul>'
+      + '<button class="btn petit bloc" data-csv-mois style="margin-top:10px">⬇ Excel de ce mois</button>';
+  };
+  z.innerHTML = `<p style="margin:0 0 8px"><b>${l.length}</b> inspection${s(l.length)}${l.length !== SUP.archives.length ? ` sur ${SUP.archives.length}` : ''}</p>`
+    + ([...mois].map(([m, xs]) => `<details class="arch-mois" data-mois="${h(m)}" ${filtre || ARCH.ouverts.has(m) ? 'open' : ''}><summary><b>📁 ${h(enLettres(m + '-01', { month: 'long', year: 'numeric' }))}</b><span>${xs.length} inspection${s(xs.length)}</span></summary><div></div></details>`).join('')
+      || `<p class="doux">${filtre ? 'Aucune inspection pour cette recherche.' : 'Aucune inspection envoyée pour l’instant.'}</p>`);
+  $$('.arch-mois', z).forEach((d) => {
+    const m = d.dataset.mois, corps = d.lastElementChild;
+    const remplir = () => {
+      if (!d.open || corps.childElementCount) return;   // les fiches d'un mois ne sont affichées qu'à son ouverture
+      corps.innerHTML = contenuMois(mois.get(m));
+      $$('[data-ouvrir]', corps).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter') ouvrirDetail(li.dataset.ouvrir); }; });
+      $('[data-csv-mois]', corps).onclick = () => exporterCsv(mois.get(m), '', `inspections-ambulance-${m}.csv`);
+    };
+    remplir();
+    $('summary', d).addEventListener('click', () => setTimeout(() => { remplir(); if (!filtre) ARCH.ouverts[d.open ? 'add' : 'delete'](m); }));
+  });
 }
 
 function dessinerAmbulanciers() {
@@ -1681,7 +1707,7 @@ function formulaireAmbulance(a) {
   };
 }
 
-function exporterCsv(liste, suffixe = '') {
+function exporterCsv(liste, suffixe = '', nomFichier = '') {
   const l = liste || inspectionsFiltrees();
   const col = ['Reçue le', 'Date', 'Heure', 'Type', 'Site', 'Code', 'Immatriculation', 'Chauffeur', 'Ambulancier', 'Téléphone', 'Km', 'Carburant', 'Nb NON', 'Défauts', 'État déclaré', 'Représentant médical', 'Signature chauffeur', 'Photos', 'Suivi', 'Note de suivi'];
   const cel = (v) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -1689,7 +1715,7 @@ function exporterCsv(liste, suffixe = '') {
     nomComplet(a), a.telephone, x.km, x.carburant, x.nb_non, (x.defauts || []).map((d) => d.defaut).join(' | '), x.etat_vehicule, x.nom_representant, x.signe ? 'Oui' : 'Non', x.nb_photos,
     x.suivi === 'traite' ? 'Traitée' : x.suivi === 'vu' ? 'Vue' : 'À voir', x.suivi_note].map(cel).join(';'); });
   const blob = new Blob(['﻿' + [col.join(';'), ...lignes].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const lien = document.createElement('a'); lien.href = URL.createObjectURL(blob); lien.download = `inspections-ambulance${suffixe}-${aujourdhui()}.csv`;
+  const lien = document.createElement('a'); lien.href = URL.createObjectURL(blob); lien.download = nomFichier || `inspections-ambulance${suffixe}-${aujourdhui()}.csv`;
   document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(lien.href), 2000);
 }
 
