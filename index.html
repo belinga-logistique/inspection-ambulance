@@ -335,6 +335,19 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 .arch-mois[open] summary span,.arch-mois[open] summary::after{color:#fff}
 .arch-mois .fil li:not(.arch-jour){background:#fff;border-top:0;margin-top:8px;padding:14px 12px}
 .arch-mois .fil li.arch-jour{background:none;padding:16px 6px 2px}
+.ano-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ano-amb{border:0;border-radius:24px;background:var(--gris-c);color:var(--texte);padding:16px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:5px;font-size:14px;transition:transform .15s}
+.ano-amb:active{transform:scale(.96)}
+.ano-amb b{font-size:22px;letter-spacing:-.03em;line-height:1}
+.ano-amb .nb{font-size:52px;font-weight:700;letter-spacing:-.05em;line-height:.95;margin-top:8px}
+.ano-amb.bad,.ano-tete.bad{background:var(--rouge);color:#fff}.ano-amb.ok,.ano-tete.ok{background:var(--ok);color:#fff}
+.plaque{display:inline-block;background:#fff;color:var(--nuit);border-radius:8px;padding:3px 9px;font-weight:700;font-size:14px;letter-spacing:.03em;white-space:nowrap}
+.ano-tete{display:flex;align-items:center;gap:12px;border-radius:26px;padding:20px;margin:14px 0}
+.ano-tete .grand{flex:1;min-width:0}.ano-tete h2{font-size:34px;margin:0 0 8px}.ano-tete .plaque{font-size:18px}
+.ano-tete .droite{text-align:center;font-weight:600}.ano-tete .droite b{display:block;font-size:56px;letter-spacing:-.05em;line-height:.9}
+.ano{background:#fdf3f2;border-radius:22px;padding:16px;margin-top:10px}.ano.rep{background:#eff8f3}
+.ano h3{margin:0;font-size:20px}.ano p{margin:8px 0}.ano .qui{font-size:14.5px;line-height:1.6;color:var(--doux)}.ano .qui b{color:var(--texte)}
+.ano .btn.lien{border:0}
 .amb-carte{padding:16px 0}.amb-carte b{font-size:18px;letter-spacing:-.02em}
 /* mouvement : seulement quand on change d'écran, jamais pendant la saisie */
 #app.entree>*{animation:ms-monte .5s cubic-bezier(.2,.8,.2,1) both}
@@ -386,7 +399,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.1.0',
+  VERSION: '2.2.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1331,7 +1344,7 @@ async function supRpc(nom, params = {}) {
 }
 function supDeconnexion(message) {
   if (SUP.session) fetch(`${CONFIG.URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: CONFIG.ANON, Authorization: 'Bearer ' + SUP.session.access_token } }).catch(() => {});
-  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.connus = null; arreterTempsReel();
+  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.reparations = null; SUP.connus = null; arreterTempsReel();
   if (message) toast(message, 'bad'); rendre();
 }
 
@@ -1394,7 +1407,8 @@ async function chargerSup() {
     SUP.connus = new Set([...(SUP.connus || []), ...soumises]);
     SUP.inspections = insp; SUP.flotte = flotte; SUP.ambulanciers = ambs; SUP.derniereMaj = new Date();
     SUP.nouvellesIds = new Set(nouvelles.map((x) => x.id));
-    if (document.body.classList.contains('mode-sup') && SUP.onglet === 'archives') { majHorloge(); chargerArchives(); }   // sans effacer la recherche en cours
+    if (document.body.classList.contains('mode-sup') && SUP.onglet === 'archives') { majHorloge(); chargerArchives(); }
+    else if (document.body.classList.contains('mode-sup') && SUP.onglet === 'anomalies') { majHorloge(); chargerAnomalies(); }   // sans effacer la recherche en cours
     else if (document.body.classList.contains('mode-sup') && SUP.onglet !== 'ambulances') dessinerSup();
     nouvelles.forEach(alerterNouvelle);
   } catch (x) { if (!x.horsLigne && SUP.session) toast(x.message, 'bad'); }
@@ -1471,15 +1485,17 @@ function dessinerSup() {
     ${moi.role === 'admin' ? '<a class="btn petit" id="btn-admin" href="https://belinga-logistique.github.io/ambu-track/#/admin?onglet=utilisateurs" style="flex:1;white-space:nowrap">⚙️ Administration</a>' : ''}</div>
   <div class="onglets"><button data-onglet="direct" class="${SUP.onglet === 'direct' ? 'actif' : ''}">En direct</button>
     <button data-onglet="archives" class="${SUP.onglet === 'archives' ? 'actif' : ''}">📚 Toutes les inspections</button>
+    <button data-onglet="anomalies" class="${SUP.onglet === 'anomalies' ? 'actif' : ''}">⚠️ Anomalies</button>
     <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
     <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
   <div id="sup-contenu"></div>`;
-  $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; dessinerSup(); });
+  $$('[data-onglet]').forEach((b) => b.onclick = () => { SUP.onglet = b.dataset.onglet; if (SUP.onglet === 'anomalies') ANO.veh = ''; dessinerSup(); });
   $('#btn-sup-deco').onclick = () => supDeconnexion();
   $('#btn-sup-actualiser').onclick = actualiserSup;
   $('#btn-notif').onclick = async () => { await Notification.requestPermission(); dessinerSup(); };
   majHorloge();
   if (SUP.onglet === 'archives') return dessinerArchives();
+  if (SUP.onglet === 'anomalies') return dessinerAnomalies();
   if (SUP.onglet === 'ambulanciers') return dessinerAmbulanciers();
   if (SUP.onglet === 'ambulances') return dessinerGestionAmbulances();
   const liste = SUP.inspections.filter((x) => x.statut === 'soumise');
@@ -2017,6 +2033,120 @@ function dessinerListeArchives() {
     z.insertAdjacentHTML('beforeend', `<div class="ligne" style="margin-top:14px"><button class="btn grand" id="arch-pdf">📄 PDF de ${filtre ? 'cette recherche' : 'tous les mois'}</button><button class="btn grand" id="arch-part" hidden>📤 Partager</button></div>`);
     boutonsPdf($('#arch-pdf'), $('#arch-part'), () => creerPdfListe(l, `${fDate(l[l.length - 1].date_inspection)} au ${fDate(l[0].date_inspection)}`, filtre ? 'Inspections correspondant à la recherche' : 'Inspections réalisées par les ambulanciers', `Inspections-ambulances-${l[l.length - 1].date_inspection}-au-${l[0].date_inspection}.pdf`));
   }
+}
+
+/* ---------- 2.2 : carnet d'anomalies par ambulance ----------
+   Rien à saisir : chaque point « NON » et chaque défaut d'une inspection arrive ici. Une réparation est notée à part ; rien n'est effacé. */
+const ANO = { veh: '', filtre: 'ouvertes' };
+const cleVeh = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const cleTexte = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Anomalies d'une inspection. Un défaut qui reprend un point « NON » complète ce point au lieu de faire doublon. */
+function anomaliesDe(x) {
+  const l = (x.points_non || []).map((q) => ({ cle: 'ctrl:' + cleTexte(q.element), libelle: q.element, texte: q.commentaire || '' }));
+  (x.defauts || []).filter((q) => (q.defaut || '').trim()).forEach((q) => {
+    const d = cleTexte(q.defaut), deja = l.find((a) => a.cle.startsWith('ctrl:') && d.startsWith(a.cle.slice(5)));
+    const plus = [q.deja_present === 'Oui' ? 'Déjà présent au début' : '', q.action ? 'Action : ' + q.action : ''].filter(Boolean).join(' · ');
+    if (deja) deja.plus = plus; else l.push({ cle: ('def:' + d).slice(0, 200), libelle: q.defaut.trim(), texte: '', plus });
+  });
+  if (!l.length && x.etat_vehicule && x.etat_vehicule !== 'Opérationnel') l.push({ cle: 'etat', libelle: 'État déclaré : ' + x.etat_vehicule, texte: '' });
+  return l.map((a) => ({ ...a, x }));
+}
+/** Un carnet par plaque (« MR 600 AA » et « MR-600-AA » = la même ambulance). */
+function carnetsAnomalies() {
+  const m = new Map();
+  (SUP.ref?.ambulances || []).forEach((q) => { const c = cleVeh(q.immatriculation); if (c) m.set(c, { veh: c, code: q.code || '', immat: q.immatriculation, anos: [], inspections: 0 }); });
+  (SUP.archives || []).forEach((x) => { const c = cleVeh(x.immatriculation); if (!c) return; if (!m.has(c)) m.set(c, { veh: c, code: x.code_ambulance || '', immat: x.immatriculation, anos: [], inspections: 0 }); const k = m.get(c); k.inspections++; k.anos.push(...anomaliesDe(x)); });
+  m.forEach((k) => {
+    const fois = {}; k.anos.forEach((a) => { fois[a.cle] = (fois[a.cle] || 0) + 1; });
+    k.anos.forEach((a) => { a.fois = fois[a.cle];   // réparée si une réparation du même élément est postérieure au signalement
+      a.rep = (SUP.reparations || []).filter((q) => q.vehicule === k.veh && q.cle === a.cle && new Date(q.le) >= new Date(`${a.x.date_inspection}T${a.x.heure}:00+01:00`)).sort((q, s) => new Date(q.le) - new Date(s.le))[0] || null; });
+    k.ouvertes = new Set(k.anos.filter((a) => !a.rep).map((a) => a.cle)).size;
+  });
+  return [...m.values()].sort((a, b) => b.ouvertes - a.ouvertes || b.anos.length - a.anos.length || (a.code || a.immat).localeCompare(b.code || b.immat, 'fr', { numeric: true }));
+}
+async function chargerAnomalies() {
+  try {
+    const [l, reps] = await Promise.all([supRpc('insp_sup_inspections', { p_depuis: '2000-01-01T00:00:00Z' }), supRpc('insp_sup_reparations')]);
+    SUP.archives = l.filter((x) => x.statut === 'soumise').sort((a, b) => String(b.date_inspection).localeCompare(String(a.date_inspection)) || String(b.heure).localeCompare(String(a.heure)));
+    SUP.reparations = reps; if (SUP.onglet === 'anomalies') contenuAnomalies();
+  } catch (x) {
+    if (!SUP.reparations && $('#ano')) { $('#ano').innerHTML = `<div class="erreurs">${h(x.horsLigne ? 'Pas de réseau : impossible de charger les anomalies.' : x.message)}</div><button class="btn" id="ano-re">Réessayer</button>`; $('#ano-re').onclick = chargerAnomalies; }
+  }
+}
+function dessinerAnomalies() {
+  $('#sup-contenu').innerHTML = '<div id="ano"><div class="carte"><p class="doux">Chargement des anomalies…</p></div></div>';
+  if (SUP.reparations && SUP.archives) contenuAnomalies(); chargerAnomalies();
+}
+const pl = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+function contenuAnomalies() {
+  const z = $('#ano'); if (!z) return; const tous = carnetsAnomalies(), k = tous.find((q) => q.veh === ANO.veh);
+  if (!k) {
+    ANO.veh = ''; const total = tous.reduce((n, q) => n + q.anos.length, 0), ouv = tous.reduce((n, q) => n + q.ouvertes, 0);
+    z.innerHTML = `<div class="carte"><h2 style="margin-top:0">Anomalies par ambulance</h2><p class="doux" style="margin-top:0">Chaque anomalie signalée dans une inspection arrive ici toute seule. Touchez une ambulance pour ouvrir son carnet.</p>
+      <p style="margin:0 0 14px"><b>${pl(ouv, 'anomalie')}</b> à réparer · ${pl(total, 'signalement')} au total</p>
+      <div class="ano-grille">${tous.map((q) => `<button type="button" class="ano-amb ${q.ouvertes ? 'bad' : q.anos.length ? 'ok' : ''}" data-veh="${h(q.veh)}"><b>${h(q.code || q.immat)}</b><span class="plaque">${h(q.immat)}</span>
+        <span class="nb">${q.ouvertes || (q.anos.length ? '✓' : '0')}</span><span>${q.ouvertes ? 'à réparer' : q.anos.length ? 'Tout est réparé' : q.inspections ? 'Aucune anomalie' : 'Jamais inspectée'}${q.anos.length ? `<br>${pl(q.anos.length, 'signalement')}` : ''}</span></button>`).join('') || '<p class="doux">Aucune ambulance.</p>'}</div>
+      ${total ? '<div class="ligne" style="margin-top:16px"><button class="btn prim grand" id="ano-pdf">📄 PDF de toutes les ambulances</button><button class="btn grand" id="ano-part" hidden>📤 Partager</button></div>' : ''}</div>`;
+    $$('[data-veh]', z).forEach((b) => b.onclick = () => { ANO.veh = b.dataset.veh; ANO.filtre = 'toutes'; contenuAnomalies(); z.scrollIntoView({ block: 'start' }); window.scrollBy(0, -90); });
+    if (total) boutonsPdf($('#ano-pdf'), $('#ano-part'), () => creerPdfAnomalies(tous.filter((q) => q.anos.length), 'Toutes les ambulances', `Anomalies-ambulances-${aujourdhui()}.pdf`));
+    return;
+  }
+  const f = ANO.filtre, vues = k.anos.filter((a) => (f === 'toutes' ? true : f === 'ouvertes' ? !a.rep : !!a.rep)), nO = k.anos.filter((a) => !a.rep).length;
+  z.innerHTML = `<div class="carte ano-carnet"><button type="button" class="btn petit" id="ano-retour">← Toutes les ambulances</button>
+    <div class="ano-tete ${k.ouvertes ? 'bad' : 'ok'}"><div class="grand"><h2>${h(k.code || 'Ambulance')}</h2><span class="plaque">${h(k.immat)}</span></div><div class="droite"><b>${k.ouvertes}</b>à réparer</div></div>
+    ${k.anos.length ? `<div class="onglets" style="margin:0 0 6px">${[['toutes', 'Toutes', k.anos.length], ['ouvertes', 'À réparer', nO], ['reparees', 'Réparées', k.anos.length - nO]].map(([v, lib, n]) => `<button type="button" data-f="${v}" class="${f === v ? 'actif' : ''}">${lib} (${n})</button>`).join('')}</div>` : ''}
+    <div>${vues.map((a, i) => `<article class="ano ${a.rep ? 'rep' : ''}"><div class="ligne" style="align-items:flex-start;flex-wrap:nowrap"><h3 class="grand">${h(a.libelle)}</h3><span class="etiq ${a.rep ? 'e-ok' : 'e-bad'}">${a.rep ? '✓ Réparée' : 'À réparer'}</span></div>
+      ${a.texte ? `<p>${h(a.texte)}</p>` : ''}${a.plus ? `<p class="petit">${h(a.plus)}</p>` : ''}
+      <p class="qui">👤 Signalée par <b>${h(auteurInspection(a.x))}</b><br>📅 ${fDate(a.x.date_inspection)} à ${h(a.x.heure)} · ${h(a.x.type_inspection)}<br>📍 ${h(a.x.site)} · ${h(a.x.km)} km${a.x.etat_vehicule !== 'Opérationnel' && a.x.etat_vehicule ? ` · <b style="color:var(--rouge)">${h(a.x.etat_vehicule)}</b>` : ''}${a.fois > 1 ? `<br>🔁 Signalée ${a.fois} fois sur cette ambulance` : ''}</p>
+      ${a.rep ? `<p class="note ok" style="margin:8px 0">Réparée le ${fDate(new Date(a.rep.le).toLocaleDateString('en-CA', { timeZone: CONFIG.TZ }))}${a.rep.par ? ` · noté par ${h(a.rep.par)}` : ''}${a.rep.note ? `<br>${h(a.rep.note)}` : ''}</p>` : ''}
+      <div class="ligne"><button type="button" class="btn petit" data-voir="${i}">Voir l’inspection</button>${a.rep ? `<button type="button" class="btn petit lien" data-annule="${i}">Annuler la réparation</button>` : `<button type="button" class="btn petit vert" data-repare="${i}">🔧 Marquer réparée</button>`}</div></article>`).join('')
+      || `<p class="doux">${k.anos.length ? 'Aucune anomalie dans cette liste.' : k.inspections ? 'Aucune anomalie signalée sur cette ambulance.' : 'Cette ambulance n’a pas encore été inspectée.'}</p>`}</div>
+    ${k.anos.length ? '<div class="ligne" style="margin-top:16px"><button class="btn prim grand" id="ano-pdf">📄 PDF de ce carnet</button><button class="btn grand" id="ano-part" hidden>📤 Partager</button></div>' : ''}</div>`;
+  $('#ano-retour').onclick = () => { ANO.veh = ''; contenuAnomalies(); };
+  $$('[data-f]', z).forEach((b) => b.onclick = () => { ANO.filtre = b.dataset.f; contenuAnomalies(); });
+  $$('[data-voir]', z).forEach((b) => b.onclick = () => ouvrirDetail(vues[+b.dataset.voir].x.id));
+  $$('[data-repare]', z).forEach((b) => b.onclick = () => {
+    const a = vues[+b.dataset.repare];
+    const m = ouvrirModale(`<div class="entete"><h2>Réparation terminée ?</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+      <p><b>${h(k.code)} ${h(k.immat)}</b> · ${h(a.libelle)}</p><p class="doux">${a.fois > 1 ? 'Tous les signalements de ce point déjà reçus passeront en « Réparée ». ' : ''}L’anomalie reste dans le carnet. Si elle est signalée à nouveau plus tard, elle reviendra « À réparer ».</p>
+      <label class="champ"><span>Ce qui a été fait (facultatif)</span><textarea id="rep-note" maxlength="500" placeholder="Ex. : pare-brise remplacé au garage de Makokou"></textarea></label><div class="erreurs" id="rep-err"></div>
+      <div class="ligne"><button class="btn grand" data-fermer>Annuler</button><button class="btn vert grand" id="rep-ok">✓ Réparée</button></div>`);
+    $('#rep-ok', m).onclick = async () => { const o = $('#rep-ok'); o.disabled = true;
+      try { await supRpc('insp_sup_reparer', { p_vehicule: k.veh, p_cle: a.cle, p_libelle: a.libelle, p_note: $('#rep-note').value }); fermerModale(); toast('Réparation enregistrée ✓', 'ok'); await chargerAnomalies(); }
+      catch (e) { $('#rep-err').textContent = e.horsLigne ? 'Pas de réseau : rien n’a été enregistré.' : e.message; o.disabled = false; } };
+  });
+  $$('[data-annule]', z).forEach((b) => b.onclick = async () => { const a = vues[+b.dataset.annule];
+    if (!(await confirmer(`Remettre « ${a.libelle} » dans les anomalies à réparer ?`, 'Remettre à réparer'))) return;
+    try { await supRpc('insp_sup_annuler_reparation', { p_id: a.rep.id }); toast('Anomalie remise à réparer', 'ok'); await chargerAnomalies(); } catch (e) { toast(e.horsLigne ? 'Pas de réseau : rien n’a changé.' : e.message, 'bad'); } });
+  if (k.anos.length) boutonsPdf($('#ano-pdf'), $('#ano-part'), () => creerPdfAnomalies([k], `${k.code} ${k.immat}`.trim(), `Anomalies-${(k.code + '-' + k.immat).replace(/[^\w-]+/g, '-')}-${aujourdhui()}.pdf`));
+}
+/** Carnet(s) d'anomalies en PDF paysage, mêmes couleurs que les autres PDF. */
+async function creerPdfAnomalies(carnets, droite, nomFichier) {
+  const doc = await nouveauPdf('landscape'), G = 11, L = 275, BAS = 197, { VERT, JAUNE, BLEU, TEXTE, DOUX, ROUGE, BORD } = PDFC; let y = 0;
+  const style = (t2, gras, coul = TEXTE) => { doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(t2); doc.setTextColor(...coul); };
+  const page = async (nouvelle) => { if (nouvelle) doc.addPage(); await pdfBandeau(doc, 'Carnet des anomalies', 'Anomalies signalées par les ambulanciers, par ambulance', 26, G); style(13, true, JAUNE); doc.text(pdfTxt(droite), G + L, 15, { align: 'right' }); y = 34; };
+  const cols = [['Date et heure', 31], ['Anomalie', 98], ['Signalée par', 54], ['Site', 30], ['Km', 18], ['Suivi', 44]];
+  const entete = () => { doc.setFillColor(...BLEU); doc.roundedRect(G, y, L, 9, 2, 2, 'F'); doc.rect(G, y + 4, L, 5, 'F'); style(9.5, true, [255, 255, 255]); let px = G; cols.forEach(([n, l]) => { doc.text(n, px + 2, y + 5.8); px += l; }); y += 9; };
+  await page(false);
+  for (const k of carnets) {
+    if (y + 40 > BAS) await page(true);
+    doc.setFillColor(...JAUNE); doc.rect(G, y, 2, 8, 'F'); style(16, true, VERT); const nom = pdfTxt(`${k.code} ${k.immat}`.trim()); doc.text(nom, G + 5, y + 6.1); const w = doc.getTextWidth(nom);
+    style(11, true, k.ouvertes ? ROUGE : VERT); doc.text(`${k.ouvertes ? pl(k.ouvertes, 'anomalie') + ' à réparer' : 'Tout est réparé'} · ${pl(k.anos.length, 'signalement')}`, G + 11 + w, y + 6); y += 12; entete();
+    for (const [i, a] of k.anos.entries()) {
+      const cel = [[[fDate(a.x.date_inspection), 1], [String(a.x.heure || '').replace(':', ' h '), 0]], [[a.libelle, 1, a.rep ? TEXTE : ROUGE], a.texte && [a.texte, 0], a.plus && [a.plus, 0, DOUX]], [[auteurInspection(a.x), 1], [a.x.type_inspection || '', 0, DOUX]], [[a.x.site || '', 0]], [[String(a.x.km ?? '').replace(/\B(?=(\d{3})+(?!\d))/g, ' '), 0]],
+        a.rep ? [['Réparée le ' + fDate(new Date(a.rep.le).toLocaleDateString('en-CA', { timeZone: CONFIG.TZ })), 1, VERT], a.rep.note && [a.rep.note, 0]] : [['À réparer', 1, ROUGE], a.x.etat_vehicule && a.x.etat_vehicule !== 'Opérationnel' && [a.x.etat_vehicule, 0, ROUGE]]]
+        .map((c, n) => c.filter(Boolean).flatMap(([s, g, coul]) => { style(9.5, g); return doc.splitTextToSize(pdfTxt(s) || '–', cols[n][1] - 4).map((q) => [q, g, coul]); }).slice(0, 34));
+      const hh = Math.max(...cel.map((c) => c.length)) * 4.1 + 4; if (y + hh > BAS) { await page(true); entete(); }
+      if (i % 2 === 0) { doc.setFillColor(243, 247, 251); doc.rect(G, y, L, hh, 'F'); }
+      let px = G; cel.forEach((c, n) => { c.forEach(([s, g, coul], q) => { style(9.5, g, coul || TEXTE); doc.text(s, px + 2, y + 5 + q * 4.1); }); px += cols[n][1]; });
+      y += hh; doc.setDrawColor(...BORD); doc.setLineWidth(0.2); doc.line(G, y, G + L, y); if (i % 25 === 24) await new Promise((ok) => setTimeout(ok, 0));
+    }
+    y += 8;
+  }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setDrawColor(...BORD); doc.setLineWidth(0.3); doc.line(G, 201, G + L, 201); style(8.5, false, DOUX); doc.text(pdfTxt(`Inspection ambulance · Belinga · Document créé le ${fDH(new Date().toISOString())}`), G, 205.5); doc.text(`Page ${i} / ${n}`, G + L, 205.5, { align: 'right' }); }
+  doc.setProperties({ title: pdfTxt('Carnet des anomalies - ' + droite), author: 'Inspection ambulance' });
+  return new File([doc.output('blob')], nomFichier, { type: 'application/pdf' });
 }
 
 function dessinerAmbulanciers() {
