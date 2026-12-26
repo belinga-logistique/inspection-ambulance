@@ -408,7 +408,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.6.0',
+  VERSION: '2.7.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -882,9 +882,11 @@ function dessinerHistorique() {
       ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Tout conforme</span>'} ${suivi}</div>
       ${x.suivi_note ? `<div class="petit" style="margin-top:4px">💬 ${h(x.suivi_note)}</div>` : ''}
       ${x.modifie_le ? `<div class="petit doux" style="margin-top:4px">✏️ Corrigée par la supervision le ${fDH(x.modifie_le)}</div>` : ''}
-      ${x.statut === 'envoyee' && x.nb_photos ? `<button type="button" class="btn petit" data-mes-photos="${h(x.id)}" style="margin-top:8px">📷 Voir et entourer les photos</button>` : ''}</div>
+      ${x.statut === 'envoyee' && x.nb_photos ? `<button type="button" class="btn petit" data-mes-photos="${h(x.id)}" style="margin-top:8px">📷 Voir et entourer les photos</button>` : ''}
+      ${x.statut === 'erreur' ? '' : `<button type="button" class="btn petit" data-pdf-wa="${h(x.id)}" style="margin-top:8px">📤 Envoyer le PDF (WhatsApp)</button>`}</div>
       <div>${envoi}</div></li>`;
   }).join('');
+  $$('[data-pdf-wa]', ul).forEach((b) => b.onclick = () => ouvrirEnvoiPdf(b.dataset.pdfWa));
   $$('[data-mes-photos]', ul).forEach((b) => b.onclick = () => ouvrirMesPhotos(b.dataset.mesPhotos));
 }
 
@@ -1277,11 +1279,71 @@ async function envoyerInspection() {
   } catch (x) { toast('Impossible d’enregistrer sur le téléphone : ' + x.message, 'bad'); btn.disabled = false; btn.textContent = '✓ Envoyer l’inspection'; return; }
   majHisto(B.id, { statut: 'en_attente', immatriculation: data.immatriculation, code_ambulance: data.code_ambulance, date_inspection: data.date_inspection,
     heure: data.heure, type_inspection: data.type_inspection, km: data.km, etat_vehicule: data.etat_vehicule, nb_non: nbNon(B), defauts: data.defauts });
+  const fiche = await ficheLocale(B.id).catch(() => null);   // avant l'envoi : les photos quittent ensuite la mémoire du téléphone
   S.brouillon = null; S.vignettes = {}; sauverBrouillon();
   await compterAttente();
-  location.hash = '#/accueil';
-  toast(navigator.onLine ? 'Inspection enregistrée, envoi en cours…' : 'Inspection gardée sur le téléphone : envoi au retour du réseau.', 'ok', 5000);
+  history.replaceState(null, '', '#/accueil'); rendre(); window.scrollTo(0, 0);
   synchroniser();
+  ouvrirEnvoiPdf(B.id, fiche);
+}
+
+/* ---------- 2.7 : l'ambulancier transmet sa fiche en PDF (WhatsApp, groupe médical) ---------- */
+/** Fiche encore sur le téléphone (pas encore reçue par le serveur), avec ses photos. */
+async function ficheLocale(id) {
+  const e = await idb.get('envoi:' + id); if (!e) return null;
+  const photos = [];
+  for (const vue of VUES.flat()) { const image = await idb.get(`photo:${id}:${vue}`); if (image) photos.push({ vue, image, marques_amb: e.marques?.[vue] || [], marques_sup: [] }); }
+  return { ...e.data, photos, nb_non: Object.values(e.data.controles).reduce((n, s) => n + Object.values(s).filter((v) => v === 'NON').length, 0) };
+}
+/** PDF d'une fiche : version du serveur si possible (avec les corrections), sinon celle du téléphone. */
+async function pdfDeMaFiche(id, fiche) {
+  const cle = 'pdf:' + id;
+  if (!fiche && S.historique.find((q) => q.id === id)?.statut === 'en_attente') {   // envoi peut-être en cours : le PDF déjà fait est complet
+    const g = await idb.get(cle).catch(() => null); if (g) return new File([g.blob], g.nom, { type: 'application/pdf' });
+  }
+  let x = fiche || await ficheLocale(id).catch(() => null);
+  if (!x) {
+    try { x = await rpc('insp_ma_fiche', { p_jeton: S.session.jeton, p_inspection_id: id }); }
+    catch (e) { const garde = e.horsLigne && await idb.get(cle).catch(() => null); if (garde) return new File([garde.blob], garde.nom, { type: 'application/pdf' }); throw e; }
+  }
+  const f = await creerPdf(x, S.session?.profil || {});
+  try {   // on garde les 5 derniers PDF pour pouvoir les renvoyer sans réseau
+    await idb.set(cle, { nom: f.name, blob: new Blob([f], { type: 'application/pdf' }), le: Date.now() });
+    const tous = []; for (const k of await idb.cles('pdf:')) tous.push([k, (await idb.get(k))?.le || 0]);
+    for (const [k] of tous.sort((a, b) => b[1] - a[1]).slice(5)) await idb.del(k);
+  } catch { /* mémoire pleine : sans conséquence, le PDF est déjà prêt */ }
+  return f;
+}
+/** Fenêtre « Envoyer la fiche ». Le PDF est préparé d'avance : le toucher ouvre tout de suite le partage. */
+async function ouvrirEnvoiPdf(id, fiche) {
+  const neuve = !!fiche, x = fiche || S.historique.find((q) => q.id === id) || {};
+  const m = ouvrirModale(`<div class="entete"><h2>${neuve ? '✓ Fiche enregistrée' : 'Envoyer la fiche'}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+    <p style="margin-top:0"><b>${h(x.code_ambulance || '')} ${h(x.immatriculation || '')}</b> · ${h(x.type_inspection || '')} · ${fDate(x.date_inspection)} à ${h(x.heure || '')}</p>
+    ${neuve ? `<div class="note ${navigator.onLine ? 'ok' : 'warn'}">${navigator.onLine ? 'Elle part au coordinateur automatiquement.' : 'Pas de réseau : elle partira au coordinateur automatiquement au retour du réseau.'}</div>` : ''}
+    <p>Envoyez aussi le PDF au <b>groupe médical</b> : touchez le bouton, choisissez <b>WhatsApp</b>, puis le groupe.</p>
+    <button type="button" class="btn vert bloc enorme" id="pdf-wa" disabled>⏳ Préparation du PDF…</button>
+    <button type="button" class="btn bloc" id="pdf-garder" style="margin-top:10px" disabled>⬇️ Enregistrer le PDF sur le téléphone</button>
+    <div class="erreurs" id="pdf-err"></div>
+    <button type="button" class="btn lien bloc" data-fermer style="margin-top:6px">${neuve ? 'Plus tard' : 'Fermer'}</button>
+    ${neuve ? '<p class="petit doux centre" style="margin-bottom:0">Vous pourrez l’envoyer plus tard depuis « Mes inspections ».</p>' : ''}`);
+  const wa = $('#pdf-wa', m), garder = $('#pdf-garder', m), err = $('#pdf-err', m), LIB = '📤 Envoyer le PDF sur WhatsApp';
+  const preparer = async () => {
+    wa.disabled = garder.disabled = true; wa.textContent = '⏳ Préparation du PDF…'; err.textContent = '';
+    try {
+      const f = await pdfDeMaFiche(id, fiche); if (!wa.isConnected) return;
+      let peut = false; try { peut = !!navigator.canShare?.({ files: [f] }); } catch { /* partage indisponible */ }
+      const enregistrer = () => { telechargerFichier(f); toast('✓ PDF enregistré dans Téléchargements : ' + f.name, 'ok', 7000); };
+      wa.disabled = garder.disabled = false; wa.textContent = LIB; garder.onclick = enregistrer;
+      wa.onclick = async () => {
+        if (!peut) { enregistrer(); err.innerHTML = '<div class="note info">Ce navigateur ne peut pas ouvrir WhatsApp directement. Le PDF est dans « Téléchargements » : ouvrez le groupe médical dans WhatsApp, touchez 📎 puis « Document ».</div>'; return; }
+        try { await navigator.share({ files: [f], title: f.name }); } catch (e) { if (e.name !== 'AbortError') { enregistrer(); err.textContent = 'Le partage n’a pas marché. Le PDF est enregistré dans Téléchargements : joignez-le dans WhatsApp.'; } }
+      };
+    } catch (e) {
+      if (!wa.isConnected) return; if (e.session) { fermerModale(); return deconnexionLocale('Session terminée : reconnectez-vous.'); }
+      err.textContent = e.horsLigne ? 'Pas de réseau : réessayez quand vous êtes connecté.' : 'PDF impossible : ' + e.message; wa.disabled = false; wa.textContent = '🔄 Réessayer'; wa.onclick = preparer;
+    }
+  };
+  await new Promise((ok) => setTimeout(ok, 30)); preparer();
 }
 
 /* ---------- Envoi des inspections en attente ---------- */
@@ -1737,7 +1799,7 @@ async function creerPdf(x, a) {
   const tt = doc.splitTextToSize(pdfTxt(`${x.code_ambulance || ''} ${x.immatriculation || ''} – ${x.type_inspection || ''}`), L); doc.text(tt, G, y + 4); y += tt.length * 7 + 2;
   if (a.photo) { try { const p = await pdfImage(a.photo); doc.addImage(p, 'JPEG', G + L - 18, 5, 17, 17, undefined, 'FAST'); } catch { /* portrait facultatif */ } }
   [['Ambulancier', [nomComplet(a), fTel(a.telephone)].filter(Boolean).join(' · ')], ['Chauffeur', x.chauffeur], ['Site', x.site], ['Date et heure', `${fDate(x.date_inspection)} à ${x.heure || ''}`],
-    ['Envoyée le', fDH(x.soumis_le)], ['Kilométrage', x.km == null ? '' : `${x.km} km`], ['Carburant', x.carburant]].forEach(([k, v]) => champ(k, v));
+    x.soumis_le ? ['Envoyée le', fDH(x.soumis_le)] : ['Remplie le', fDH(x.saisi_le)], ['Kilométrage', x.km == null ? '' : `${x.km} km`], ['Carburant', x.carburant]].forEach(([k, v]) => champ(k, v));
   if (x.latitude) champ('Position GPS', `${Number(x.latitude).toFixed(5)}, ${Number(x.longitude).toFixed(5)} (± ${Math.round(x.precision_m || 0)} m)`);
   champ('État du véhicule', x.etat_vehicule, coulEtat);
   champ('Non-conformités', x.nb_non ? `${x.nb_non} élément(s) NON` : 'Aucune', x.nb_non ? ROUGE : VERT);
@@ -2488,7 +2550,7 @@ if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.sty
 // Ouverte depuis son icône par un coordinateur qui n'a pas de compte ambulancier : on va droit à son espace.
 if (!S.session && SUP.session && dansAppli() && /^(#\/?(accueil)?)?$/.test(location.hash)) history.replaceState(null, '', '#/superviseur');
 rendre(); compterAttente();
-if (S.session) { chargerReferentiel(); synchroniser(); }
+if (S.session) { chargerReferentiel(); synchroniser(); if (navigator.onLine) setTimeout(() => fetch('jspdf-lib.js').catch(() => {}), 4000); }   // l'outil PDF reste sur le téléphone pour le mode hors ligne
 </script>
 </body>
 </html>
