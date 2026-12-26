@@ -185,6 +185,9 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 .fil li:hover{background:#f5f8fb}
 .fil li:first-child{border-top:0}
 .fil li.nouveau{animation:flash 2.5s}
+.fil li.arch-jour,.fil li.arch-jour:hover{cursor:default;background:var(--prim-c);color:var(--prim-f);font-weight:700;border:0;border-radius:10px;padding:9px 12px;margin-top:12px;justify-content:space-between;flex-wrap:nowrap}
+.fil li.arch-jour span{font-size:13px;font-weight:600;white-space:nowrap}
+.fil li.arch-jour+li{border-top:0}
 @keyframes flash{0%,40%{background:#fff3c4}100%{background:transparent}}
 .fil img,.mini{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;background:var(--gris-c)}
 .fil .corps{flex:1;min-width:0}
@@ -242,7 +245,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '1.6.0',
+  VERSION: '1.7.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1082,7 +1085,7 @@ async function supRpc(nom, params = {}) {
 }
 function supDeconnexion(message) {
   if (SUP.session) fetch(`${CONFIG.URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: CONFIG.ANON, Authorization: 'Bearer ' + SUP.session.access_token } }).catch(() => {});
-  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.connus = null; arreterTempsReel();
+  SUP.session = null; lsSet('insp.sup', null); SUP.ref = null; SUP.gestion = null; SUP.archives = null; SUP.connus = null; arreterTempsReel();
   if (message) toast(message, 'bad'); rendre();
 }
 
@@ -1145,7 +1148,8 @@ async function chargerSup() {
     SUP.connus = new Set([...(SUP.connus || []), ...soumises]);
     SUP.inspections = insp; SUP.flotte = flotte; SUP.ambulanciers = ambs; SUP.derniereMaj = new Date();
     SUP.nouvellesIds = new Set(nouvelles.map((x) => x.id));
-    if (document.body.classList.contains('mode-sup') && SUP.onglet !== 'ambulances') dessinerSup();
+    if (document.body.classList.contains('mode-sup') && SUP.onglet === 'archives') { majHorloge(); chargerArchives(); }   // sans effacer la recherche en cours
+    else if (document.body.classList.contains('mode-sup') && SUP.onglet !== 'ambulances') dessinerSup();
     nouvelles.forEach(alerterNouvelle);
   } catch (x) { if (!x.horsLigne && SUP.session) toast(x.message, 'bad'); }
   finally { SUP.chargement = false; if (SUP.rechargerApres) { SUP.rechargerApres = false; setTimeout(chargerSup, 300); } }
@@ -1220,6 +1224,7 @@ function dessinerSup() {
   <div class="ligne" style="margin-bottom:12px;gap:8px;flex-wrap:wrap"><a class="btn petit" id="btn-ambulancier" href="#/accueil" style="flex:1;white-space:nowrap">🔁 Espace ambulancier</a>
     ${moi.role === 'admin' ? '<a class="btn petit" id="btn-admin" href="https://belinga-logistique.github.io/ambu-track/#/admin?onglet=utilisateurs" style="flex:1;white-space:nowrap">⚙️ Administration</a>' : ''}</div>
   <div class="onglets"><button data-onglet="direct" class="${SUP.onglet === 'direct' ? 'actif' : ''}">En direct</button>
+    <button data-onglet="archives" class="${SUP.onglet === 'archives' ? 'actif' : ''}">📚 Toutes les inspections</button>
     <button data-onglet="ambulanciers" class="${SUP.onglet === 'ambulanciers' ? 'actif' : ''}">Ambulanciers (${SUP.ambulanciers.length})</button>
     <button data-onglet="ambulances" class="${SUP.onglet === 'ambulances' ? 'actif' : ''}">🚑 Ambulances (${(SUP.ref?.ambulances || []).length})</button></div>
   <div id="sup-contenu"></div>`;
@@ -1228,6 +1233,7 @@ function dessinerSup() {
   $('#btn-sup-actualiser').onclick = actualiserSup;
   $('#btn-notif').onclick = async () => { await Notification.requestPermission(); dessinerSup(); };
   majHorloge();
+  if (SUP.onglet === 'archives') return dessinerArchives();
   if (SUP.onglet === 'ambulanciers') return dessinerAmbulanciers();
   if (SUP.onglet === 'ambulances') return dessinerGestionAmbulances();
   const liste = SUP.inspections.filter((x) => x.statut === 'soumise');
@@ -1266,7 +1272,7 @@ function dessinerSup() {
   $('#f-etat').onchange = (e) => { f.etat = e.target.value; dessinerFil(); };
   $('#f-non').onchange = (e) => { f.seulNon = e.target.checked; dessinerFil(); };
   $('#f-traiter').onchange = (e) => { f.aTraiter = e.target.checked; dessinerFil(); };
-  $('#btn-csv').onclick = exporterCsv;
+  $('#btn-csv').onclick = () => exporterCsv();
   $$('[data-kpi]').forEach((b) => b.onclick = () => {
     const v = b.dataset.kpi;
     if (v === 'encours') { $('#zone-encours').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -1488,6 +1494,77 @@ async function ouvrirDetail(id) {
   if (x.suivi === 'a_voir') supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: 'vu', p_note: x.suivi_note }).then(planifierRecharge).catch(() => {});
 }
 
+/* ---------- 1.7 : toutes les inspections, jour après jour (rien n'est effacé) ---------- */
+const ARCH = { q: '', amb: '', vehicule: '', du: '', au: '', max: 100 };
+const auteurInspection = (x) => nomComplet(ambulancier(x.ambulancier_id)).trim() || x.nom_chauffeur || x.chauffeur || 'Ambulancier inconnu';
+async function chargerArchives() {
+  try {
+    const l = await supRpc('insp_sup_inspections', { p_depuis: '2000-01-01T00:00:00Z' });
+    SUP.archives = l.filter((x) => x.statut === 'soumise')
+      .sort((a, b) => String(b.date_inspection).localeCompare(String(a.date_inspection)) || String(b.heure).localeCompare(String(a.heure)));
+    if (SUP.onglet === 'archives' && $('#arch-liste')) { remplirChoixArchives(); dessinerListeArchives(); }
+  } catch (x) {
+    if (!SUP.archives && $('#arch-liste')) {
+      $('#arch-liste').innerHTML = `<div class="erreurs">${h(x.horsLigne ? 'Pas de réseau : impossible de charger les inspections.' : x.message)}</div><button class="btn" id="arch-reessayer">Réessayer</button>`;
+      $('#arch-reessayer').onclick = chargerArchives;
+    }
+  }
+}
+function archivesFiltrees() {
+  const sansAccent = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const mots = sansAccent(ARCH.q).split(/\s+/).filter(Boolean);
+  return (SUP.archives || []).filter((x) => {
+    if (ARCH.amb && x.ambulancier_id !== ARCH.amb) return false;
+    if (ARCH.vehicule && x.immatriculation !== ARCH.vehicule) return false;
+    if (ARCH.du && x.date_inspection < ARCH.du) return false;
+    if (ARCH.au && x.date_inspection > ARCH.au) return false;
+    const texte = sansAccent([auteurInspection(x), x.chauffeur, x.immatriculation, x.code_ambulance, x.site, x.type_inspection, fDate(x.date_inspection)].join(' '));
+    return mots.every((m) => texte.includes(m));
+  });
+}
+function remplirChoixArchives() {
+  const options = (paires, actuel, tous) => `<option value="">${tous}</option>` + paires.map(([v, n]) => `<option value="${h(v)}" ${v === actuel ? 'selected' : ''}>${h(n)}</option>`).join('');
+  const uniques = (cle, lib) => [...new Map((SUP.archives || []).map((x) => [x[cle], lib(x)])).entries()].filter(([v]) => v).sort((a, b) => a[1].localeCompare(b[1], 'fr'));
+  $('#arch-amb').innerHTML = options(uniques('ambulancier_id', auteurInspection), ARCH.amb, 'Tous les ambulanciers');
+  $('#arch-veh').innerHTML = options(uniques('immatriculation', (x) => `${x.code_ambulance || ''} ${x.immatriculation}`.trim()), ARCH.vehicule, 'Toutes les ambulances');
+}
+function dessinerArchives() {
+  $('#sup-contenu').innerHTML = `<div class="carte"><div class="ligne"><h2 class="grand" style="margin:0">Toutes les inspections</h2><button class="btn petit" id="arch-csv">⬇ Excel (CSV)</button></div>
+    <p class="doux petit" style="margin:6px 0 10px">Toutes les inspections envoyées, de la plus récente à la plus ancienne. Touchez une inspection pour l’ouvrir ou l’enregistrer en PDF.</p>
+    <div class="filtres">
+      <input type="search" id="arch-q" placeholder="Rechercher un nom, un véhicule, un site" aria-label="Rechercher" value="${h(ARCH.q)}" style="flex:1 1 100%">
+      <select id="arch-amb" aria-label="Ambulancier"></select><select id="arch-veh" aria-label="Ambulance"></select>
+      <label style="flex:1 1 150px">Du <input type="date" id="arch-du" value="${h(ARCH.du)}"></label><label style="flex:1 1 150px">Au <input type="date" id="arch-au" value="${h(ARCH.au)}"></label>
+      <button class="btn petit" id="arch-effacer" hidden>Tout afficher</button>
+    </div>
+    <div id="arch-liste"><p class="doux">Chargement des inspections…</p></div></div>`;
+  const lier = (id, cle, evt) => { $(id)[evt] = (e) => { ARCH[cle] = e.target.value; ARCH.max = 100; dessinerListeArchives(); }; };
+  lier('#arch-q', 'q', 'oninput'); lier('#arch-amb', 'amb', 'onchange'); lier('#arch-veh', 'vehicule', 'onchange'); lier('#arch-du', 'du', 'onchange'); lier('#arch-au', 'au', 'onchange');
+  $('#arch-effacer').onclick = () => { Object.assign(ARCH, { q: '', amb: '', vehicule: '', du: '', au: '', max: 100 }); dessinerArchives(); };
+  $('#arch-csv').onclick = () => { const l = archivesFiltrees(); if (!l.length) return toast('Aucune inspection à exporter.', 'bad'); exporterCsv(l, '-toutes'); };
+  remplirChoixArchives();
+  if (SUP.archives) dessinerListeArchives();
+  chargerArchives();
+}
+function dessinerListeArchives() {
+  const z = $('#arch-liste'); if (!z || !SUP.archives) return;
+  const l = archivesFiltrees(), s = (n) => (n > 1 ? 's' : '');
+  $('#arch-effacer').hidden = !(ARCH.q || ARCH.amb || ARCH.vehicule || ARCH.du || ARCH.au);
+  const parJour = new Map(); l.forEach((x) => parJour.set(x.date_inspection, (parJour.get(x.date_inspection) || 0) + 1));
+  const jourLong = (d) => { const j = new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); return j[0].toUpperCase() + j.slice(1); };
+  let jour = null;
+  z.innerHTML = `<p style="margin:0 0 4px"><b>${l.length}</b> inspection${s(l.length)}${l.length !== SUP.archives.length ? ` sur ${SUP.archives.length}` : ''}</p>` + (l.length ? '<ul class="fil">' + l.slice(0, ARCH.max).map((x) => {
+    const n = parJour.get(x.date_inspection), entete = x.date_inspection !== jour ? `<li class="arch-jour">${h(jourLong(x.date_inspection))}<span>${n} inspection${s(n)}</span></li>` : '';
+    jour = x.date_inspection;
+    return `${entete}<li data-ouvrir="${h(x.id)}" role="button" tabindex="0"><img src="${h(ambulancier(x.ambulancier_id).photo || 'icone-192.png')}" alt="">
+      <div class="corps"><b>${h(auteurInspection(x))}</b>
+      <div class="petit">${h(x.type_inspection)} · ${h(x.heure)}</div><div class="petit doux">${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.site)} · ${h(x.km)} km · ${x.nb_photos || 0} photo${s(x.nb_photos)}</div></div>
+      <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'}</div></li>`;
+  }).join('') + '</ul>' : '<p class="doux">Aucune inspection pour cette recherche.</p>') + (l.length > ARCH.max ? `<button class="btn bloc" id="arch-plus">Afficher la suite (${l.length - ARCH.max})</button>` : '');
+  $$('[data-ouvrir]', z).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter') ouvrirDetail(li.dataset.ouvrir); }; });
+  if ($('#arch-plus')) $('#arch-plus').onclick = () => { ARCH.max += 100; dessinerListeArchives(); };
+}
+
 function dessinerAmbulanciers() {
   const l = SUP.ambulanciers;
   $('#sup-contenu').innerHTML = `<div class="carte"><p class="doux" style="margin-top:0">Les ambulanciers créent eux-mêmes leur compte (téléphone + photo + code PIN). Vous pouvez désactiver un compte ou donner un nouveau code PIN en main propre.</p>
@@ -1604,15 +1681,15 @@ function formulaireAmbulance(a) {
   };
 }
 
-function exporterCsv() {
-  const l = inspectionsFiltrees();
+function exporterCsv(liste, suffixe = '') {
+  const l = liste || inspectionsFiltrees();
   const col = ['Reçue le', 'Date', 'Heure', 'Type', 'Site', 'Code', 'Immatriculation', 'Chauffeur', 'Ambulancier', 'Téléphone', 'Km', 'Carburant', 'Nb NON', 'Défauts', 'État déclaré', 'Représentant médical', 'Signature chauffeur', 'Photos', 'Suivi', 'Note de suivi'];
   const cel = (v) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const lignes = l.map((x) => { const a = ambulancier(x.ambulancier_id); return [fDH(x.soumis_le), fDate(x.date_inspection), x.heure, x.type_inspection, x.site, x.code_ambulance, x.immatriculation, x.chauffeur,
     nomComplet(a), a.telephone, x.km, x.carburant, x.nb_non, (x.defauts || []).map((d) => d.defaut).join(' | '), x.etat_vehicule, x.nom_representant, x.signe ? 'Oui' : 'Non', x.nb_photos,
     x.suivi === 'traite' ? 'Traitée' : x.suivi === 'vu' ? 'Vue' : 'À voir', x.suivi_note].map(cel).join(';'); });
   const blob = new Blob(['﻿' + [col.join(';'), ...lignes].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const lien = document.createElement('a'); lien.href = URL.createObjectURL(blob); lien.download = `inspections-ambulance-${aujourdhui()}.csv`;
+  const lien = document.createElement('a'); lien.href = URL.createObjectURL(blob); lien.download = `inspections-ambulance${suffixe}-${aujourdhui()}.csv`;
   document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(lien.href), 2000);
 }
 
