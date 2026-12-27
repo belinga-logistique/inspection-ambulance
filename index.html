@@ -425,7 +425,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.13.0',
+  VERSION: '2.13.1',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -2194,9 +2194,9 @@ async function ouvrirDetail(id) {
   if (x.suivi === 'a_voir') supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: 'vu', p_note: x.suivi_note }).then(planifierRecharge).catch(() => {});
 }
 
-/* ---------- 2.13 : supprimer une inspection incohérente (administrateur) ----------
+/* ---------- 2.13 : supprimer une inspection incohérente (compte de Samuel OLO OLO seulement) ----------
    Elle disparaît de toutes les rubriques ; la fiche et ses photos restent conservées dans la base. */
-const peutSupprimer = () => SUP.ref?.moi?.role === 'admin';
+const peutSupprimer = () => SUP.ref?.moi?.peut_supprimer === true;   // un seul compte, décidé par le serveur
 const boutonSupprimer = (x) => (peutSupprimer() ? `<button type="button" class="btn petit suppr" data-supprimer="${h(x.id)}">🗑 Supprimer</button>` : '');
 function brancherSupprimer(zone, liste) {
   $$('[data-supprimer]', zone).forEach((b) => b.onclick = (e) => { e.stopPropagation(); const x = liste.find((q) => q.id === b.dataset.supprimer); if (x) supprimerInspection(x); });
