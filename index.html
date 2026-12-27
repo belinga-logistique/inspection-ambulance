@@ -206,6 +206,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 @keyframes flash{0%,40%{background:#fff3c4}100%{background:transparent}}
 .fil img,.mini{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;background:var(--gris-c)}
 .fil .corps{flex:1;min-width:0}
+.btn.suppr{color:var(--rouge);border-color:var(--rouge);background:#fff}
 .fil .corps b{display:block}
 .fil .droite{text-align:right;flex:none;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
 .encours{display:flex;gap:12px;align-items:center;padding:10px;border:1.5px solid #9cc3e6;border-radius:12px;margin-bottom:8px;background:var(--prim-c)}
@@ -424,7 +425,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.12.0',
+  VERSION: '2.13.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1810,9 +1811,10 @@ function dessinerFil() {
       <div class="corps"><b>${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.type_inspection)}</b>
       <div class="petit doux">${h(nomComplet(a))} · ${h(x.site)} · ${fDate(x.date_inspection)} ${h(x.heure)} · ${h(x.km)} km · reçue ${fH(x.soumis_le)}</div></div>
       <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span>
-      ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'} ${suivi}</div></li>`;
+      ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'} ${suivi} ${boutonSupprimer(x)}</div></li>`;
   }).join('') : '<li class="doux" style="cursor:default">Aucune inspection pour ces critères.</li>';
   $$('[data-ouvrir]', ul).forEach((li) => li.onclick = () => ouvrirDetail(li.dataset.ouvrir));
+  brancherSupprimer(ul, l);
 }
 function dessinerFlotte() {
   const z = $('#flotte'); if (!z) return;
@@ -2156,6 +2158,7 @@ async function ouvrirDetail(id) {
       <span class="doux petit">Envoyée le ${fDH(x.soumis_le)}${x.latitude ? ` · <a href="https://www.openstreetmap.org/?mlat=${x.latitude}&mlon=${x.longitude}#map=16/${x.latitude}/${x.longitude}" target="_blank" rel="noopener">📍 position (± ${h(x.precision_m)} m)</a>` : ''}</span></div>
       <span class="etiq e-${classeEtat(x.etat_vehicule)}" style="font-size:15px">${h(x.etat_vehicule)}</span></div>
     <button class="btn bloc no-print" id="btn-modifier" style="margin-bottom:12px">✏️ Modifier l’inspection</button>
+    ${peutSupprimer() ? '<button class="btn suppr bloc no-print" id="btn-supprimer" style="margin-bottom:12px">🗑 Supprimer l’inspection</button>' : ''}
     ${htmlModifs(x)}
     <div class="grille2">
       <dl class="recap" style="margin:0"><dt>Site</dt><dd>${h(x.site)}</dd><dt>Chauffeur</dt><dd>${h(x.chauffeur)}</dd><dt>Date et heure</dt><dd>${fDate(x.date_inspection)} à ${h(x.heure)}</dd></dl>
@@ -2187,7 +2190,35 @@ async function ouvrirDetail(id) {
   const refaire = () => brancherPdf(m, x, a);   // le PDF déjà préparé n'a pas les nouveaux traits
   brancherPhotos(m, x.photos || [], 'sup', (vue, marques) => supRpc('insp_sup_annoter_photo', { p_inspection_id: x.id, p_vue: vue, p_marques: marques }), refaire);
   $('#btn-modifier', m).onclick = () => modifierInspection(x);
+  if (peutSupprimer()) $('#btn-supprimer', m).onclick = () => supprimerInspection(x);
   if (x.suivi === 'a_voir') supRpc('insp_sup_suivi', { p_id: x.id, p_suivi: 'vu', p_note: x.suivi_note }).then(planifierRecharge).catch(() => {});
+}
+
+/* ---------- 2.13 : supprimer une inspection incohérente (administrateur) ----------
+   Elle disparaît de toutes les rubriques ; la fiche et ses photos restent conservées dans la base. */
+const peutSupprimer = () => SUP.ref?.moi?.role === 'admin';
+const boutonSupprimer = (x) => (peutSupprimer() ? `<button type="button" class="btn petit suppr" data-supprimer="${h(x.id)}">🗑 Supprimer</button>` : '');
+function brancherSupprimer(zone, liste) {
+  $$('[data-supprimer]', zone).forEach((b) => b.onclick = (e) => { e.stopPropagation(); const x = liste.find((q) => q.id === b.dataset.supprimer); if (x) supprimerInspection(x); });
+}
+function supprimerInspection(x) {
+  const m = ouvrirModale(`<h2 style="margin-top:0">Supprimer cette inspection ?</h2>
+    <p style="margin:0 0 10px"><b>${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.type_inspection)}</b><br>${h(auteurInspection(x))} · ${fDate(x.date_inspection)} à ${h(x.heure)} · ${h(x.km)} km</p>
+    <p class="doux" style="margin:0 0 12px">Elle disparaîtra des listes, des anomalies, des documents et des PDF, pour vous et pour l’ambulancier.</p>
+    <label class="champ"><span>Motif (facultatif)</span><input type="text" id="sup-motif" maxlength="300" placeholder="Ex. : kilométrage incohérent"></label>
+    <div class="erreurs" id="sup-err"></div>
+    <div class="ligne"><button class="btn grand" data-fermer>Annuler</button><button class="btn rouge grand" id="sup-ok">🗑 Supprimer</button></div>`);
+  const b = $('#sup-ok', m);
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = '⏳ Suppression…'; $('#sup-err', m).textContent = '';
+    try { await supRpc('insp_sup_supprimer', { p_id: x.id, p_motif: $('#sup-motif', m).value }); }
+    catch (e) { b.disabled = false; b.textContent = '🗑 Supprimer'; const z = $('#sup-err'); if (z) z.textContent = e.horsLigne ? 'Réseau coupé : touchez encore « Supprimer ».' : e.message; else toast(e.message, 'bad'); return; }
+    if (b.isConnected) fermerModale();
+    SUP.inspections = SUP.inspections.filter((q) => q.id !== x.id);
+    if (SUP.archives) SUP.archives = SUP.archives.filter((q) => q.id !== x.id);
+    dessinerFil(); dessinerListeArchives();
+    toast('✓ Inspection supprimée', 'ok'); chargerSup();
+  };
 }
 
 /* ---------- 1.7 : toutes les inspections, jour après jour (rien n'est effacé) ---------- */
@@ -2254,7 +2285,7 @@ function dessinerListeArchives() {
   const ligne = (x) => `<li data-ouvrir="${h(x.id)}" role="button" tabindex="0"><img src="${h(ambulancier(x.ambulancier_id).photo || 'icone-192.png')}" alt="">
       <div class="corps"><b>${h(auteurInspection(x))}</b>
       <div class="petit">${h(x.type_inspection)} · ${h(x.heure)}${x.nb_modifs ? ' · ✏️ corrigée' : ''}</div><div class="petit doux">${h(x.code_ambulance || '')} ${h(x.immatriculation)} · ${h(x.site)} · ${h(x.km)} km · ${x.nb_photos || 0} photo${s(x.nb_photos)}</div></div>
-      <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'}</div></li>`;
+      <div class="droite"><span class="etiq e-${classeEtat(x.etat_vehicule)}">${h(x.etat_vehicule)}</span> ${x.nb_non ? `<span class="etiq e-bad">${x.nb_non} NON</span>` : '<span class="etiq e-ok">Conforme</span>'} ${boutonSupprimer(x)}</div></li>`;
   const contenuMois = (liste) => {
     const parJour = new Map(); liste.forEach((x) => { if (!parJour.has(x.date_inspection)) parJour.set(x.date_inspection, []); parJour.get(x.date_inspection).push(x); });
     return '<div class="ligne" style="margin-top:12px"><button class="btn prim grand" data-pdf-mois>📄 PDF de ce mois</button><button class="btn grand" data-part-mois hidden>📤 Partager</button></div><ul class="fil">' + [...parJour].map(([d, xs]) => `<li class="arch-jour">${h(enLettres(d, { weekday: 'long', day: 'numeric', month: 'long' }))}<span>${xs.length} inspection${s(xs.length)}</span></li>${xs.map(ligne).join('')}`).join('') + '</ul>';
@@ -2267,7 +2298,8 @@ function dessinerListeArchives() {
     const remplir = () => {
       if (!d.open || corps.childElementCount) return;   // les fiches d'un mois ne sont affichées qu'à son ouverture
       corps.innerHTML = contenuMois(mois.get(m));
-      $$('[data-ouvrir]', corps).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter') ouvrirDetail(li.dataset.ouvrir); }; });
+      $$('[data-ouvrir]', corps).forEach((li) => { li.onclick = () => ouvrirDetail(li.dataset.ouvrir); li.onkeydown = (e) => { if (e.key === 'Enter' && e.target === li) ouvrirDetail(li.dataset.ouvrir); }; });
+      brancherSupprimer(corps, mois.get(m));
       boutonsPdf($('[data-pdf-mois]', corps), $('[data-part-mois]', corps), () => creerPdfListe(mois.get(m), enLettres(m + '-01', { month: 'long', year: 'numeric' }), filtre ? 'Inspections correspondant à la recherche' : 'Inspections réalisées par les ambulanciers', `Inspections-ambulances-${m}${filtre ? '-recherche' : ''}.pdf`));
     };
     remplir();
