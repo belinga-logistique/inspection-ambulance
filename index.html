@@ -248,6 +248,18 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.25);bo
 #dessin .btn{min-height:46px;color:var(--texte)}
 #dessin .btn.prim,#dessin .btn.rouge{color:#fff}
 #dessin .aide{color:#cfdbe8;margin:0}
+/* 2.14 : appareil photo dans l'application */
+#camera{position:fixed;inset:0;z-index:75;background:#0b1420;color:#fff;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#camera .tete{display:flex;align-items:center;gap:10px;padding:10px 14px}
+#camera .tete b{flex:1;font-size:17px}
+#camera .scene{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
+#camera video,#camera canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#camera [hidden]{display:none!important}
+#camera .msg{position:relative;padding:24px;text-align:center;font-size:17px;max-width:420px}
+#camera .pied{padding:12px 14px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+#camera .pied .ligne{gap:10px}
+#camera .btn{min-height:52px;color:var(--texte)}
+#camera .btn.prim{color:#fff}
 .modif td{font-size:14px}
 .photos-det img{width:100%;height:120px;object-fit:cover;border-radius:10px;cursor:zoom-in;display:block}
 .photos-det figcaption{font-size:12px;color:var(--doux);margin-top:3px}
@@ -425,7 +437,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.13.1',
+  VERSION: '2.14.0',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -559,33 +571,137 @@ function chargerImage(fichier) {
     img.src = url;
   });
 }
-async function photoProfil(fichier) {
-  const img = await chargerImage(fichier); const c = document.createElement('canvas'); const t = 320;
-  c.width = t; c.height = t; const cote = Math.min(img.width, img.height);
-  c.getContext('2d').drawImage(img, (img.width - cote) / 2, (img.height - cote) / 2, cote, cote, 0, 0, t, t);
-  return c.toDataURL('image/jpeg', 0.8);
+const liberer = (x) => { if (x instanceof HTMLCanvasElement) x.width = x.height = 0; else if (x) x.removeAttribute('src'); };   // rend tout de suite la mémoire vive
+/** source : fichier (galerie, appareil du téléphone) ou canvas (appareil de l'application). */
+const imageDe = (source) => (source instanceof HTMLCanvasElement ? source : chargerImage(source));
+async function photoProfil(source) {
+  const img = await imageDe(source); const c = document.createElement('canvas'); const t = 320;
+  try {
+    c.width = t; c.height = t; const cote = Math.min(img.width, img.height);
+    c.getContext('2d').drawImage(img, (img.width - cote) / 2, (img.height - cote) / 2, cote, cote, 0, 0, t, t);
+    return c.toDataURL('image/jpeg', 0.8);
+  } finally { liberer(c); liberer(img); }
 }
-async function photoVehicule(fichier, legende) {
-  const img = await chargerImage(fichier);
-  for (const [max, q] of [[1280, 0.7], [1024, 0.6], [800, 0.55]]) {
-    const k = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
-    const taille = Math.max(14, Math.round(c.width / 45)); g.font = `600 ${taille}px sans-serif`;
-    const bande = taille * 1.8; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, c.height - bande, c.width, bande);
-    g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(legende, taille * 0.6, c.height - bande / 2, c.width - taille);
-    const d = c.toDataURL('image/jpeg', q);
-    if (d.length < 1400000) return d;
-  }
-  throw new Error('Photo trop lourde');
+async function photoVehicule(source, legende) {
+  let img = await imageDe(source);
+  try {
+    for (const [max, q] of [[1280, 0.7], [1024, 0.6], [800, 0.55]]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      try {
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const taille = Math.max(14, Math.round(c.width / 45)); g.font = `600 ${taille}px sans-serif`;
+        const bande = taille * 1.8; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, c.height - bande, c.width, bande);
+        g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(legende, taille * 0.6, c.height - bande / 2, c.width - taille);
+        const d = c.toDataURL('image/jpeg', q);
+        if (d.length < 1000) throw new Error('Photo illisible, reprenez-la');
+        if (d.length < 1400000) return d;
+      } finally { liberer(c); }
+    }
+    throw new Error('Photo trop lourde');
+  } finally { liberer(img); img = null; }
 }
-function choisirFichier(capture) {
+/** Date de prise de vue écrite dans la photo (EXIF), ou null. */
+async function datePrise(fichier) {
+  try {
+    const v = new DataView(await fichier.slice(0, 262144).arrayBuffer()); if (v.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o + 10 < v.byteLength) {
+      const m = v.getUint16(o), n = v.getUint16(o + 2); if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) return null;
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = v.getUint16(t) === 0x4949, u2 = (x) => v.getUint16(x, le), u4 = (x) => v.getUint32(x, le);
+        const cherche = (d, tag) => { for (let i = 0, nb = u2(d); i < nb; i++) if (u2(d + 2 + i * 12) === tag) return d + 2 + i * 12; return 0; };
+        const ifd0 = t + u4(t + 4), sous = cherche(ifd0, 0x8769); const e = sous ? cherche(t + u4(sous + 8), 0x9003) : 0; if (!e) return null;
+        const p = t + u4(e + 8); let txt = ''; for (let i = 0; i < 16; i++) txt += String.fromCharCode(v.getUint8(p + i));
+        const q = txt.match(/^(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d)$/); return q ? { jour: `${q[1]}-${q[2]}-${q[3]}`, texte: `${q[3]}/${q[2]}/${q[1]} ${q[4]}:${q[5]}` } : null;
+      }
+      o += 2 + n;
+    }
+  } catch { /* pas de date lisible */ }
+  return null;
+}
+/* Témoin : si le téléphone ferme la page pendant qu'une autre appli (appareil photo, galerie) est ouverte, on l'explique au retour. */
+const temoinPhoto = (v) => { try { if (v) localStorage.setItem('insp.photo', JSON.stringify({ vue: v, le: Date.now() })); else localStorage.removeItem('insp.photo'); } catch { /* sans conséquence */ } };
+function choisirFichier(capture, vue) {
   return new Promise((ok) => {
+    document.getElementById('fichier-temp')?.remove();
     const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; if (capture) i.setAttribute('capture', capture);
     i.id = 'fichier-temp'; i.style.display = 'none';
-    i.onchange = () => { const f = i.files && i.files[0]; i.remove(); ok(f || null); };
-    document.body.appendChild(i); i.click();
+    const fin = (f) => { temoinPhoto(null); i.remove(); ok(f || null); };
+    i.onchange = () => fin(i.files && i.files[0]); i.addEventListener('cancel', () => fin(null));
+    temoinPhoto(vue || 'photo'); document.body.appendChild(i); i.click();
   });
+}
+/** Choix : prendre la photo ou la prendre dans la galerie. Renvoie { source, galerie } ou null. */
+function demanderPhoto(titre, face) {
+  return new Promise((ok) => {
+    const m = ouvrirModale(`<div class="entete"><h2>${h(titre)}</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+      <button type="button" class="btn prim bloc enorme" data-prendre>📷 Prendre la photo</button>
+      <button type="button" class="btn bloc enorme" data-galerie style="margin-top:12px">🖼️ Choisir dans mon téléphone</button>`);
+    const galerie = async () => { const f = await choisirFichier(null, titre); ok(f ? { source: f, galerie: true } : null); };
+    $('[data-galerie]', m).onclick = () => { fermerModale(); galerie(); };
+    $('[data-prendre]', m).onclick = async () => {
+      fermerModale(); const c = await ouvrirCamera(titre, face);
+      if (c === 'galerie') galerie();
+      else if (c === 'telephone') { const f = await choisirFichier(face, titre); ok(f ? { source: f, galerie: false } : null); }
+      else ok(c ? { source: c, galerie: false } : null);
+    };
+  });
+}
+/** Appareil photo dans la page : on ne quitte jamais l'application, le téléphone n'a donc plus de raison de la fermer. */
+function ouvrirCamera(titre, face) {
+  return new Promise((ok) => {
+    document.getElementById('camera')?.remove();
+    const d = document.createElement('div'); d.id = 'camera'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Appareil photo');
+    d.innerHTML = `<div class="tete"><b>${h(titre)}</b><button type="button" class="btn petit" data-torche hidden>🔦 Lampe</button><button type="button" class="fermer" style="color:#14263d" data-quitter aria-label="Fermer">×</button></div>
+      <div class="scene"><video playsinline muted autoplay></video><canvas hidden></canvas><div class="msg">⏳ Ouverture de l’appareil photo…</div></div>
+      <div class="pied"><button type="button" class="btn prim bloc enorme" data-declic disabled>📷 Prendre la photo</button>
+        <div class="ligne" data-apres hidden><button type="button" class="btn grand" data-refaire>↶ Reprendre</button><button type="button" class="btn prim grand" data-garder>✓ Garder</button></div>
+        <div class="ligne" data-repli hidden><button type="button" class="btn grand" data-tel>📷 Appareil du téléphone</button><button type="button" class="btn grand" data-gal>🖼️ Galerie</button></div></div>`;
+    document.body.appendChild(d);
+    const v = $('video', d), cv = $('canvas', d), msg = $('.msg', d), declic = $('[data-declic]', d), apres = $('[data-apres]', d), repli = $('[data-repli]', d), torche = $('[data-torche]', d);
+    let flux = null, fini = false, tour = 0, lampe = false;
+    const couper = () => { tour++; flux?.getTracks().forEach((t) => t.stop()); flux = null; v.srcObject = null; torche.hidden = true; lampe = false; };
+    const finir = (x) => { if (fini) return; fini = true; couper(); document.removeEventListener('visibilitychange', visible); window.removeEventListener('hashchange', quitter); if (!(x instanceof HTMLCanvasElement)) liberer(cv); d.remove(); ok(x); };
+    const quitter = () => finir(null);
+    const echec = (e) => {
+      declic.hidden = true; repli.hidden = false; msg.hidden = false;
+      msg.textContent = e?.name === 'NotAllowedError' ? 'L’appareil photo n’est pas autorisé pour cette application. Touchez le cadenas près de l’adresse, puis Autorisations, et autorisez l’appareil photo. En attendant, utilisez un des boutons ci-dessous.'
+        : 'L’appareil photo ne s’ouvre pas ici. Utilisez un des boutons ci-dessous.';
+    };
+    const demarrer = async () => {
+      couper(); const t = tour; declic.hidden = false; declic.disabled = true; repli.hidden = true; msg.hidden = false; msg.textContent = '⏳ Ouverture de l’appareil photo…';
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('indisponible');
+        const f = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+        if (fini || t !== tour) { f.getTracks().forEach((x) => x.stop()); return; }
+        flux = f; v.srcObject = f; await v.play(); if (fini || t !== tour) return;
+        msg.hidden = true; declic.disabled = false;
+        try { torche.hidden = !f.getVideoTracks()[0].getCapabilities?.().torch; } catch { /* pas de lampe */ }
+      } catch (e) { if (!fini && t === tour) { couper(); echec(e); } }
+    };
+    const visible = () => { if (!cv.hidden || !repli.hidden) return; if (document.hidden) couper(); else demarrer(); };
+    declic.onclick = () => {
+      if (!v.videoWidth) return; cv.width = v.videoWidth; cv.height = v.videoHeight; cv.getContext('2d').drawImage(v, 0, 0);
+      cv.hidden = false; v.hidden = true; couper(); declic.hidden = true; apres.hidden = false;
+    };
+    $('[data-refaire]', d).onclick = () => { liberer(cv); cv.hidden = true; v.hidden = false; apres.hidden = true; demarrer(); };
+    $('[data-garder]', d).onclick = () => finir(cv);
+    $('[data-tel]', d).onclick = () => finir('telephone'); $('[data-gal]', d).onclick = () => finir('galerie'); $('[data-quitter]', d).onclick = quitter;
+    torche.onclick = async () => { try { await flux.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !lampe }] }); lampe = !lampe; } catch { toast('Lampe indisponible', 'bad'); } };
+    document.addEventListener('visibilitychange', visible); window.addEventListener('hashchange', quitter);
+    demarrer();
+  });
+}
+/** Range la photo sur le téléphone. S'il est plein : on retire les copies inutiles (anciens PDF, photos sans inspection), puis on réessaie. */
+async function rangerPhoto(cle, image) {
+  try { await idb.set(cle, image); return; } catch { /* plein : on fait de la place */ }
+  try {
+    for (const k of await idb.cles('pdf:')) await idb.del(k);
+    const utiles = new Set([S.brouillon?.id, ...(await idb.cles('envoi:')).map((k) => k.slice(6))]);
+    for (const k of await idb.cles('photo:')) if (!utiles.has(k.split(':')[1])) await idb.del(k);
+    await idb.set(cle, image);
+  } catch { throw new Error('Le stockage du téléphone est plein : supprimez des vidéos ou des applications, puis reprenez la photo. Le reste de l’inspection est gardé.'); }
 }
 
 /* =================================================================== 2.0 : stylet pour entourer les dommages
@@ -765,7 +881,7 @@ async function vueInscription() {
     <h1>Créer mon compte</h1>
     <p class="doux">Votre numéro de téléphone sera votre identifiant. Choisissez un code PIN de 4 à 6 chiffres, gardez-le secret. Si le coordinateur vous a déjà enregistré, votre compte sera activé.</p>
     <form id="f-inscription" novalidate>
-      <div class="photo-profil"><button type="button" class="rond" id="photo-moi">📷<br>Prendre ma photo</button><span class="aide">Photo de votre visage, obligatoire</span></div>
+      <div class="photo-profil"><button type="button" class="rond" id="photo-moi">📷<br>Ajouter ma photo</button><span class="aide">Photo de votre visage, obligatoire</span></div>
       <div class="grille2">
         <label class="champ"><span>Nom <em>*</em></span><input type="text" name="nom" autocomplete="family-name" required></label>
         <label class="champ"><span>Prénom <em>*</em></span><input type="text" name="prenom" autocomplete="given-name" required></label>
@@ -786,8 +902,8 @@ async function vueInscription() {
     f.site.insertAdjacentHTML('beforeend', (sites || []).map((s) => `<option>${h(s)}</option>`).join(''));
   }).catch(() => {});
   $('#photo-moi').onclick = async () => {
-    const fi = await choisirFichier('user'); if (!fi) return;
-    try { etat.photo = await photoProfil(fi); const r = $('#photo-moi'); r.textContent = ''; r.classList.add('plein'); r.style.backgroundImage = `url("${etat.photo}")`; }
+    const ch = await demanderPhoto('Ma photo', 'user'); if (!ch) return;
+    try { etat.photo = await photoProfil(ch.source); const r = $('#photo-moi'); r.textContent = ''; r.classList.add('plein'); r.style.backgroundImage = `url("${etat.photo}")`; }
     catch (x) { toast(x.message, 'bad'); }
   };
   f.onsubmit = async (e) => {
@@ -1106,7 +1222,7 @@ function contenuEtape(i) {
     const leg = `Joindre les photographies de l’état du véhicule. Décrire tout changement ou dommage. Touchez « ✏️ Entourer » pour marquer un dommage sur la photo.`;
     return `<p class="doux" style="margin-top:0">${leg}</p>${resumeDerniere(B)}${htmlConnues(B)}
     ${VUES.map((paire) => `<div class="vues">${paire.map((v) => `<div class="vue${B.photos[v] ? ' pleine' : ''}" data-vue="${h(v)}" role="button" tabindex="0">
-        ${B.photos[v] ? `<img data-vignette="${h(v)}" alt=""><button type="button" class="entourer" data-entourer="${h(v)}">✏️ Entourer</button><button type="button" class="retirer" data-retirer="${h(v)}" aria-label="Retirer">×</button><b>${h(v)} ✓</b>` : `<span style="font-size:28px">📷</span><b>${h(v)}</b><span class="petit doux">Prendre la photo</span>`}
+        ${B.photos[v] ? `<img data-vignette="${h(v)}" alt=""><button type="button" class="entourer" data-entourer="${h(v)}">✏️ Entourer</button><button type="button" class="retirer" data-retirer="${h(v)}" aria-label="Retirer">×</button><b>${h(v)} ✓</b>` : `<span style="font-size:28px">📷</span><b>${h(v)}</b><span class="petit doux">Appareil photo ou galerie</span>`}
       </div>`).join('')}</div>
       <label class="champ"><span>Commentaires – ${h(paire[0])} / ${h(paire[1])}</span><textarea data-photo-comm="${h(paire.join(' / '))}" style="min-height:60px">${h(B.photos_commentaires[paire.join(' / ')] || '')}</textarea></label>`).join('')}
     <div class="champ" id="c-comparaison"><span style="display:block;font-weight:600;margin-bottom:6px">Comparaison avec l’état précédent <em style="color:var(--rouge);font-style:normal">*</em></span>${choixHtml('comparaison', COMPARAISONS, B.comparaison)}</div>`;
@@ -1224,12 +1340,14 @@ function brancherEtape(i) {
   $$('[data-photo-comm]', z).forEach((t) => t.addEventListener('input', () => { B.photos_commentaires[t.dataset.photoComm] = t.value; sauverBrouillon(); }));
   $$('[data-vue]', z).forEach((d) => d.onclick = async (e) => {
     if (e.target.closest('[data-retirer], [data-entourer]')) return;
-    const vue = d.dataset.vue; const f = await choisirFichier('environment'); if (!f) return;
+    const vue = d.dataset.vue; const ch = await demanderPhoto(vue, 'environment'); if (!ch) return;
     try {
-      const legende = `${fDH(new Date().toISOString())} · ${immatDe(B) || ''} · ${vue}`;
-      const img = await photoVehicule(f, legende);
-      await idb.set(`photo:${B.id}:${vue}`, img); S.vignettes[vue] = img; B.photos[vue] = true; if (B.marques) delete B.marques[vue]; sauverBrouillon(); reafficher();
-    } catch (x) { toast(x.message || 'Photo impossible', 'bad'); }
+      const prise = ch.galerie ? await datePrise(ch.source) : null, ici = fDH(new Date().toISOString());   // galerie : la vraie date de la photo, jamais l'heure actuelle à sa place
+      const legende = `${!ch.galerie ? ici : prise ? `Galerie, prise le ${prise.texte}` : `Galerie, ajoutée le ${ici}`} · ${immatDe(B) || ''} · ${vue}`;
+      const img = await photoVehicule(ch.source, legende); ch.source = null;
+      await rangerPhoto(`photo:${B.id}:${vue}`, img); S.vignettes[vue] = img; B.photos[vue] = true; if (B.marques) delete B.marques[vue]; sauverBrouillon(); reafficher();
+      if (prise && prise.jour < B.date_inspection) toast(`Attention : cette photo date du ${prise.texte}.`, 'bad', 7000);
+    } catch (x) { toast(x.message || 'Photo impossible', 'bad', 7000); }
   });
   $$('[data-retirer]', z).forEach((b) => b.onclick = async () => {
     const vue = b.dataset.retirer; await idb.del(`photo:${B.id}:${vue}`); delete B.photos[vue]; delete S.vignettes[vue]; if (B.marques) delete B.marques[vue]; sauverBrouillon(); reafficher();
@@ -1427,8 +1545,8 @@ function vueProfil() {
   <button class="btn bloc" id="btn-deco" style="color:var(--rouge)">Se déconnecter</button>
   <p class="centre petit doux">Version ${CONFIG.VERSION}</p>`;
   $('#photo-moi').onclick = async () => {
-    const f = await choisirFichier('user'); if (!f) return;
-    try { etat.photo = await photoProfil(f); $('#photo-moi').style.backgroundImage = `url("${etat.photo}")`; } catch (x) { toast(x.message, 'bad'); }
+    const ch = await demanderPhoto('Ma photo', 'user'); if (!ch) return;
+    try { etat.photo = await photoProfil(ch.source); $('#photo-moi').style.backgroundImage = `url("${etat.photo}")`; } catch (x) { toast(x.message, 'bad'); }
   };
   $('#f-profil').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; const err = $('[data-err]', f); err.textContent = '';
@@ -2738,6 +2856,9 @@ if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.sty
 // Ouverte depuis son icône par un coordinateur qui n'a pas de compte ambulancier : on va droit à son espace.
 if (!S.session && SUP.session && dansAppli() && /^(#\/?(accueil)?)?$/.test(location.hash)) history.replaceState(null, '', '#/superviseur');
 rendre(); compterAttente();
+{ const t = lsGet('insp.photo'); temoinPhoto(null);   // la page a été fermée par le téléphone pendant une photo
+  if (t && Date.now() - t.le < 9e5) toast(`Le téléphone a fermé l’application pendant « ${t.vue} », faute de mémoire. ${S.brouillon ? 'Votre inspection est gardée : reprenez seulement cette photo.' : 'Reprenez la photo.'}`, 'bad', 12000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => temoinPhoto(null), 3000); });
 if (S.session) { chargerReferentiel(); synchroniser(); if (navigator.onLine) setTimeout(() => fetch('jspdf-lib.js').catch(() => {}), 4000); }   // l'outil PDF reste sur le téléphone pour le mode hors ligne
 </script>
 </body>
