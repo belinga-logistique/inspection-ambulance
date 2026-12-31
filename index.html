@@ -437,7 +437,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.14.0',
+  VERSION: '2.14.1',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -858,7 +858,7 @@ function vueConnexion() {
   ${boutonTelecharger()}
   ${BOUTON_COORD}
   <p class="centre petit">Version ${CONFIG.VERSION}</p>`;
-  const f = $('#f-connexion');
+  const f = $('#f-connexion'); if (S.telSaisi) { f.tel.value = S.telSaisi; S.telSaisi = null; }
   f.onsubmit = async (e) => {
     e.preventDefault(); const err = $('[data-err]', f); err.textContent = '';
     const tel = f.tel.value.trim(), pin = f.pin.value.trim();
@@ -868,10 +868,25 @@ function vueConnexion() {
       ouvrirSession(await rpc('insp_connexion', { p_telephone: tel, p_pin: pin, p_appareil: appareil() }));
       location.hash = '#/accueil'; rendre();
     } catch (x) {
-      err.textContent = x.horsLigne ? 'Pas de réseau : la première connexion demande Internet.' : x.message;
+      err.textContent = x.horsLigne ? 'Pas de réseau : la première connexion demande Internet.' : x.message
+        + (/PIN incorrect/.test(x.message) ? '. PIN oublié ou jamais reçu ? Demandez un nouveau PIN au coordinateur.' : '');
       b.disabled = false; b.textContent = 'Se connecter';
     }
   };
+}
+
+/* 2.14.1 : les sites sont des boutons toujours visibles (certains navigateurs, comme Opera Mini, n'ouvrent pas bien les listes déroulantes).
+   Ordre : liste du serveur, sinon dernière liste reçue, sinon liste de secours. L'écran n'est donc jamais vide. */
+const SITES_SECOURS = ['Belinga Site', 'Batouala', 'Ikei Bokaboka', 'Fly Camp', 'Mine', 'Studies', 'RCK-Camp', 'Booué', 'Kobe-Kobe', 'Makokou'];
+const plein = (l) => (Array.isArray(l) && l.length ? l : null);
+const listeSites = () => plein(S.ref?.sites) || plein(lsGet('insp.sites')) || SITES_SECOURS;
+async function chargerSites() { const l = plein(await rpc('insp_liste_sites')); if (l) { lsSet('insp.sites', l); if (S.ref) S.ref.sites = l; } return listeSites(); }
+const boutonsSites = (actuel) => [...new Set([...listeSites(), ...(actuel ? [actuel] : [])])].map((s) => `<button type="button" data-site="${h(s)}" class="${s === actuel ? 'actif' : ''}" aria-pressed="${s === actuel}">${h(s)}</button>`).join('');
+const champSite = (actuel) => `<div class="champ" data-sites><span style="display:block;font-weight:600;margin-bottom:6px">Site d’affectation</span><input type="hidden" name="site" value="${h(actuel || '')}"><div class="choix">${boutonsSites(actuel)}</div></div>`;
+function brancherSites(f) {
+  const z = $('[data-sites]', f), champ = $('input', z), liste = $('.choix', z);
+  liste.onclick = (e) => { const b = e.target.closest('[data-site]'); if (!b) return; champ.value = champ.value === b.dataset.site ? '' : b.dataset.site; liste.innerHTML = boutonsSites(champ.value); };
+  chargerSites().then(() => { if (z.isConnected) liste.innerHTML = boutonsSites(champ.value); }).catch(() => {});
 }
 
 async function vueInscription() {
@@ -887,7 +902,7 @@ async function vueInscription() {
         <label class="champ"><span>Prénom <em>*</em></span><input type="text" name="prenom" autocomplete="given-name" required></label>
       </div>
       <label class="champ"><span>Numéro de téléphone <em>*</em></span><input type="tel" name="tel" inputmode="tel" autocomplete="tel" placeholder="077 12 34 56" required></label>
-      <label class="champ"><span>Site d’affectation</span><select name="site"><option value="">— Choisir —</option></select></label>
+      ${champSite('')}
       <div class="grille2">
         <label class="champ"><span>Code PIN <em>*</em></span><input type="password" name="pin" class="pin" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••"></label>
         <label class="champ"><span>Confirmer le PIN <em>*</em></span><input type="password" name="pin2" class="pin" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••"></label>
@@ -898,9 +913,7 @@ async function vueInscription() {
   </div>
   <p class="centre"><a href="#/">J’ai déjà un compte : me connecter</a></p>`;
   const f = $('#f-inscription');
-  rpc('insp_liste_sites').then((sites) => {
-    f.site.insertAdjacentHTML('beforeend', (sites || []).map((s) => `<option>${h(s)}</option>`).join(''));
-  }).catch(() => {});
+  brancherSites(f);
   $('#photo-moi').onclick = async () => {
     const ch = await demanderPhoto('Ma photo', 'user'); if (!ch) return;
     try { etat.photo = await photoProfil(ch.source); const r = $('#photo-moi'); r.textContent = ''; r.classList.add('plein'); r.style.backgroundImage = `url("${etat.photo}")`; }
@@ -921,7 +934,10 @@ async function vueInscription() {
         p_pin: f.pin.value, p_photo: etat.photo, p_site: f.site.value || null, p_appareil: appareil() }));
       toast('Compte créé. Bienvenue !', 'ok'); location.hash = '#/accueil'; rendre();
     } catch (x) {
-      err.textContent = x.horsLigne ? 'Pas de réseau : la création du compte demande Internet.' : x.message;
+      if (/déjà un compte/.test(x.message)) {
+        err.innerHTML = 'Ce numéro a déjà un compte. Connectez-vous avec votre code PIN. Si vous ne le connaissez pas, demandez un nouveau PIN au coordinateur.<br><button type="button" class="btn bloc" id="vers-connexion" style="margin-top:10px">Me connecter avec ce numéro</button>';
+        const tel = f.tel.value; $('#vers-connexion', err).onclick = () => { S.telSaisi = tel; location.hash = '#/'; };
+      } else err.textContent = x.horsLigne ? 'Pas de réseau : la création du compte demande Internet.' : x.message;
       b.disabled = false; b.textContent = 'Créer mon compte';
     }
   };
@@ -972,12 +988,12 @@ function vueAccueil() {
   dessinerHistorique(); dessinerAttente(); chargerMesInspections();
 }
 function changerSite() {
-  const p = S.session.profil || {}; const sites = S.ref?.sites || [];
+  const p = S.session.profil || {}; const sites = listeSites();
   const m = ouvrirModale(`<div class="entete"><h2>Mon site d’affectation</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
     <p class="doux" style="margin-top:0">Choisissez le site où vous travaillez maintenant. Il sera proposé automatiquement dans vos prochaines inspections.</p>
-    <div class="choix-site">${sites.map((s) => `<label class="opt"><input type="radio" name="site-choix" value="${h(s)}" ${p.site === s ? 'checked' : ''}><span>${h(s)}</span></label>`).join('') || '<p class="doux">Liste des sites indisponible : connectez-vous au réseau puis réessayez.</p>'}</div>
+    <div class="choix-site">${sites.map((s) => `<label class="opt"><input type="radio" name="site-choix" value="${h(s)}" ${p.site === s ? 'checked' : ''}><span>${h(s)}</span></label>`).join('')}</div>
     <div class="erreurs" id="err-site"></div>
-    <button class="btn prim bloc" id="ok-site" ${sites.length ? '' : 'disabled'}>Enregistrer</button>`);
+    <button class="btn prim bloc" id="ok-site">Enregistrer</button>`);
   $('#ok-site', m).onclick = async () => {
     const choix = $('[name="site-choix"]:checked', m)?.value; const err = $('#err-site', m); err.textContent = '';
     if (!choix) { err.textContent = 'Choisissez un site.'; return; }
@@ -1159,12 +1175,10 @@ function resumeDerniere(B) {
 function contenuEtape(i) {
   const B = S.brouillon;
   if (i === 0) {
-    const sites = S.ref?.sites || []; const ambs = S.ref?.ambulances || [];
+    const sites = listeSites(); const ambs = S.ref?.ambulances || [];
     return `
-    <label class="champ"><span>Site <em>*</em></span><select data-champ="site" id="c-site">
-      <option value="">— Choisir —</option>${sites.map((s) => `<option ${B.site === s ? 'selected' : ''}>${h(s)}</option>`).join('')}
-      ${B.site && B.site !== '__autre' && !sites.includes(B.site) ? `<option selected>${h(B.site)}</option>` : ''}
-      <option value="__autre" ${B.site === '__autre' ? 'selected' : ''}>Autre site…</option></select></label>
+    <div class="champ" id="c-site"><span style="display:block;font-weight:600;margin-bottom:6px">Site <em style="color:var(--rouge);font-style:normal">*</em></span><div class="choix">${
+      [...new Set([...sites, ...(B.site && B.site !== '__autre' ? [B.site] : [])]), '__autre'].map((s) => `<button type="button" class="${B.site === s ? 'actif' : ''}" data-champ-choix="site" data-valeur="${h(s)}">${s === '__autre' ? 'Autre site…' : h(s)}</button>`).join('')}</div></div>
     ${B.site === '__autre' ? `<label class="champ"><span>Nom du site <em>*</em></span><input type="text" data-champ="site_autre" id="c-site-autre" value="${h(B.site_autre)}"></label>` : ''}
     <label class="champ"><span>Ambulance <em>*</em></span><select data-champ="ambulance_id" id="c-ambulance">
       <option value="">— Choisir —</option>${((op) => { const di = ambs.filter((a) => !estIndispo(a)), ko = ambs.filter(estIndispo); return ko.length ? `<optgroup label="Ambulances disponibles">${di.map(op).join('')}</optgroup><optgroup label="Indisponibles (maintenance)">${ko.map(op).join('')}</optgroup>` : di.map(op).join(''); })((a) => `<option value="${h(a.id)}" ${B.ambulance_id === a.id ? 'selected' : ''}>${h(a.code || '')} — ${h(a.immatriculation || '')}${a.modele ? ' (' + h(a.modele) + ')' : ''}</option>`)}
@@ -1365,7 +1379,7 @@ function brancherEtape(i) {
 function validerEtape(i) {
   const B = S.brouillon; const e = [];
   if (i === 0) {
-    if (!siteDe(B)) e.push({ msg: 'Choisissez le site.', sel: B.site === '__autre' ? '#c-site-autre' : '#c-site' });
+    if (!siteDe(B)) e.push({ msg: 'Choisissez le site.', sel: B.site === '__autre' ? '#c-site-autre' : '#c-site .choix button' });
     if (!immatDe(B)) e.push({ msg: 'Choisissez l’ambulance (ou saisissez l’immatriculation).', sel: B.ambulance_id === '__autre' ? '#c-immat' : '#c-ambulance' });
     if (!B.chauffeur.trim()) e.push({ msg: 'Indiquez le chauffeur.', sel: '#c-chauffeur' });
     if (!B.date_inspection) e.push({ msg: 'Indiquez la date.', sel: '#c-date' });
@@ -1528,8 +1542,7 @@ function vueProfil() {
       <div class="grille2"><label class="champ"><span>Nom</span><input type="text" name="nom" value="${h(p.nom)}"></label>
       <label class="champ"><span>Prénom</span><input type="text" name="prenom" value="${h(p.prenom)}"></label></div>
       <label class="champ"><span>Téléphone (identifiant)</span><input type="tel" value="${h(fTel(p.telephone))}" disabled></label>
-      <label class="champ"><span>Site d’affectation</span><select name="site"><option value="">—</option>${(S.ref?.sites || []).map((s) => `<option ${p.site === s ? 'selected' : ''}>${h(s)}</option>`).join('')}
-        ${p.site && !(S.ref?.sites || []).includes(p.site) ? `<option selected>${h(p.site)}</option>` : ''}</select></label>
+      ${champSite(p.site)}
       <div class="erreurs" data-err></div>
       <button class="btn prim bloc" type="submit">Enregistrer</button>
     </form></div>
@@ -1548,6 +1561,7 @@ function vueProfil() {
     const ch = await demanderPhoto('Ma photo', 'user'); if (!ch) return;
     try { etat.photo = await photoProfil(ch.source); $('#photo-moi').style.backgroundImage = `url("${etat.photo}")`; } catch (x) { toast(x.message, 'bad'); }
   };
+  brancherSites($('#f-profil'));
   $('#f-profil').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target; const err = $('[data-err]', f); err.textContent = '';
     try {
