@@ -437,7 +437,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(11,98,164,.3);bac
 <script>
 'use strict';
 const CONFIG = {
-  VERSION: '2.15.0',
+  VERSION: '2.15.1',
   URL: 'https://pgoesbhdbmnjscmvsflv.supabase.co',
   ANON: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBnb2VzYmhkYm1uanNjbXZzZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyNTgzOTMsImV4cCI6MjEwNDgzNDM5M30.5vZ_99CsSE5r-1j2bZhGvrO76tfmfNac-HbbOxNb1ig',
   LIB_SUPABASE: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
@@ -1085,7 +1085,12 @@ async function abandonner() {
   if (S.session) rpc('insp_abandonner', { p_jeton: S.session.jeton, p_id: B.id }).catch(() => {});
   S.brouillon = null; S.vignettes = {}; sauverBrouillon(); location.hash = '#/accueil'; rendre();
 }
-const ambulanceChoisie = (B) => (S.ref?.ambulances || []).find((a) => a.id === B.ambulance_id);
+/** 2.15.1 : l'ambulance choisie est gardée avec l'inspection. Si la liste change ou se vide pendant la saisie, le choix n'est plus perdu. */
+function ambulanceChoisie(B) {
+  const a = (S.ref?.ambulances || []).find((q) => q.id === B.ambulance_id);
+  if (a) B.ambulance = { id: a.id, code: a.code, immatriculation: a.immatriculation, modele: a.modele, site: a.site, statut: a.statut };
+  return a || (B.ambulance && B.ambulance.id === B.ambulance_id ? B.ambulance : undefined);
+}
 function immatDe(B) { const a = ambulanceChoisie(B); return a ? String(a.immatriculation || '').toUpperCase() : B.ambulance_id === '__autre' ? B.immat_autre.trim().toUpperCase() : ''; }
 const siteDe = (B) => (B.site === '__autre' ? B.site_autre.trim() : B.site);
 const typeDe = (B) => (B.type_inspection === 'Autre' ? B.type_autre.trim() : B.type_inspection);
@@ -1121,8 +1126,13 @@ function vueInspection() {
   if ($('#btn-suiv')) $('#btn-suiv').onclick = () => {
     const err = validerEtape(i);
     if (err.length) { montrerErreurs(err); return; }
-    if (i === 0) return verifierKm().then((ok) => ok && allerEtape(1));
-    allerEtape(i + 1);
+    const suite = () => {
+      if (!B.retour) return allerEtape(i + 1);   // après un oubli signalé à l'envoi : directement à l'étape suivante incomplète, sinon à la fin
+      const k = premierOubli(); if (k >= 0) return montrerOubli(k);
+      B.retour = false; allerEtape(ETAPES.length - 1);
+    };
+    if (i === 0) return verifierKm().then((ok) => ok && suite());
+    suite();
   };
   if ($('#btn-envoyer')) $('#btn-envoyer').onclick = envoyerInspection;
   $$('[data-aller]').forEach((b) => b.onclick = () => allerEtape(+b.dataset.aller));
@@ -1176,7 +1186,7 @@ function resumeDerniere(B) {
 function contenuEtape(i) {
   const B = S.brouillon;
   if (i === 0) {
-    const sites = listeSites(); const ambs = S.ref?.ambulances || [];
+    const sites = listeSites(); const gardee = ambulanceChoisie(B), liste = S.ref?.ambulances || []; const ambs = gardee && !liste.some((a) => a.id === gardee.id) ? [gardee, ...liste] : liste;
     return `
     <div class="champ" id="c-site"><span style="display:block;font-weight:600;margin-bottom:6px">Site <em style="color:var(--rouge);font-style:normal">*</em></span><div class="choix">${
       [...new Set([...sites, ...(B.site && B.site !== '__autre' ? [B.site] : [])]), '__autre'].map((s) => `<button type="button" class="${B.site === s ? 'actif' : ''}" data-champ-choix="site" data-valeur="${h(s)}">${s === '__autre' ? 'Autre site…' : h(s)}</button>`).join('')}</div></div>
@@ -1407,12 +1417,16 @@ function validerEtape(i) {
   return e;
 }
 
+const premierOubli = () => { for (let k = 0; k < ETAPES.length - 1; k++) if (validerEtape(k).length) return k; return -1; };
+/** Ouvre l'étape incomplète en disant quoi corriger ; « Suivant » ramène ensuite directement à l'envoi. */
+function montrerOubli(k) {
+  const err = validerEtape(k); S.brouillon.retour = true; allerEtape(k);
+  $('#etape').insertAdjacentHTML('afterbegin', `<div class="note bad" id="note-oubli"><b>Il manque une information à l’étape ${k + 1}.</b><br>${err.map((e) => h(e.msg)).join('<br>')}<br>Vos réponses et vos photos sont gardées. Corrigez, puis touchez « Suivant » : vous reviendrez directement à l’envoi.</div>`);
+  setTimeout(() => montrerErreurs(err), 50); toast(`Étape ${k + 1} : ${err[0].msg} Rien n’est effacé.`, 'bad', 7000);
+}
 async function envoyerInspection() {
   const B = S.brouillon;
-  for (let k = 0; k < ETAPES.length - 1; k++) {
-    const err = validerEtape(k);
-    if (err.length) { allerEtape(k); setTimeout(() => montrerErreurs(err), 50); toast(`Étape ${k + 1} incomplète`, 'bad'); return; }
-  }
+  const k = premierOubli(); if (k >= 0) return montrerOubli(k);
   if (!B.signature) { montrerErreurs([{ msg: 'Signez dans le cadre avant d’envoyer.', sel: '#c-signature' }]); toast('Signature du chauffeur manquante', 'bad'); return; }
   const btn = $('#btn-envoyer'); btn.disabled = true; btn.textContent = 'Enregistrement…';
   const a = ambulanceChoisie(B);
